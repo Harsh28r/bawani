@@ -13,6 +13,7 @@ export type HousePiece = {
   stock: number;
   photo: string;
   photos?: string[];
+  held?: boolean;
 };
 
 const deskLan = __DEV__ ? "http://192.168.0.227:8081" : "http://192.168.0.227:3010";

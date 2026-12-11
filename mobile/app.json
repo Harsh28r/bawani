@@ -29,6 +29,16 @@
         {
           "locationWhenInUsePermission": "Sutra fills the pin code from the place where this order is written."
         }
+      ],
+      "expo-sharing",
+      "expo-asset",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Sutra saves cloth photos onto this phone.",
+          "savePhotosPermission": "Sutra saves cloth photos onto this phone.",
+          "granularPermissions": ["photo"]
+        }
       ]
     ]
   }

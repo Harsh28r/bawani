@@ -1,6 +1,7 @@
+import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
 import * as Location from "expo-location";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
   BackHandler,
@@ -20,6 +21,7 @@ import {
 } from "react-native";
 import { Kind, collections, inr, pieces, sales, shops } from "./src/catalog";
 import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, type HouseCategory, type HouseSection } from "./src/house";
+import { saveClothPhotos, shareOnWhatsApp } from "./src/cloth-files";
 import { photoOf, photosOf } from "./src/photos";
 
 type Page = "gallery" | "viewer" | "wishlist" | "cart" | "order" | "slip" | "profile" | "history" | "desk";
@@ -30,6 +32,22 @@ const deskLogins: Rep[] = [
   { id: "super", name: "Ananya Shah", area: "All territories", phone: "98250 10001", role: "super" },
   { id: "admin", name: "Rohan Mehta", area: "Catalog desk", phone: "98250 10002", role: "admin" },
 ];
+
+type DeskOrder = {
+  id: string;
+  code?: string;
+  salesId?: string;
+  salesName: string;
+  shop?: string;
+  buyer: string;
+  address?: string;
+  pin: string;
+  place: string;
+  note?: string;
+  lines?: { id: string; name: string; qty: number; price: number }[];
+  total: number;
+  at: string;
+};
 
 type PastLine = { id: string; name: string; qty: number; amount: number };
 
@@ -95,6 +113,7 @@ type Shot = {
   stock: number;
   photos: ImageSourcePropType[];
   source: ImageSourcePropType;
+  held: boolean;
 };
 
 const serif = Platform.OS === "ios" ? "Georgia" : "serif";
@@ -115,6 +134,7 @@ function localLibrary(): Shot[] {
       stock: item.stock,
       photos: photosOf(item.id),
       source: photoOf(item.id),
+      held: false,
     };
   });
 }
@@ -122,6 +142,9 @@ function localLibrary(): Shot[] {
 export default function App() {
   const { width, height } = useWindowDimensions();
   const [person, setPerson] = useState<Rep | null>(null);
+  const [profilePhone, setProfilePhone] = useState("");
+  const [profileArea, setProfileArea] = useState("");
+  const [profileNote, setProfileNote] = useState<string | null>(null);
   const [loginId, setLoginId] = useState("");
   const [pin, setPin] = useState("");
   const [signError, setSignError] = useState<string | null>(null);
@@ -148,15 +171,13 @@ export default function App() {
   const [postcode, setPostcode] = useState("");
   const [spot, setSpot] = useState<{ lat: number; lng: number } | null>(null);
   const [place, setPlace] = useState("");
+  const [city, setCity] = useState("");
   const [note, setNote] = useState("");
   const [locating, setLocating] = useState(false);
   const [locNote, setLocNote] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [history, setHistory] = useState<PastOrder[]>([]);
-  const [deskOrders, setDeskOrders] = useState<
-    { id: string; salesName: string; buyer: string; pin: string; place: string; total: number; at: string }[]
-  >([]);
-  const [deskCloth, setDeskCloth] = useState<{ id: string; name: string; collectionName: string; uri: string }[]>([]);
+  const [deskOrders, setDeskOrders] = useState<DeskOrder[]>([]);
   const [reached, setReached] = useState<boolean | null>(null);
   const [reading, setReading] = useState<PastOrder | null>(null);
   const [menuFrom, setMenuFrom] = useState<Page>("gallery");
@@ -178,26 +199,39 @@ export default function App() {
         latitude: pos.coords.latitude,
         longitude: pos.coords.longitude,
       });
-      let spot: { district?: string | null; city?: string | null; subregion?: string | null; region?: string | null } | undefined = spots[0];
-      let code = (spots[0]?.postalCode ?? "").replace(/\D/g, "").slice(0, 6);
-      if (!code) {
+      const here = spots[0];
+      let code = (here?.postalCode ?? "").replace(/\D/g, "").slice(0, 6);
+      let street = [here?.name, here?.street].filter((part): part is string => Boolean(part)).join(", ");
+      let area = here?.district || here?.subregion || "";
+      let town = here?.city || "";
+      if (!code || !street) {
         const found = await pinFromMap(pos.coords.latitude, pos.coords.longitude);
         if (found) {
-          code = found.pin;
-          spot = { district: found.suburb, city: found.city, region: found.state };
+          code = code || found.pin;
+          street = street || found.road;
+          area = area || found.suburb;
+          town = town || found.city;
         }
       }
       setSpot({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       if (code) setPostcode(code);
-      const area = spot ? areaLine(spot) : "";
-      if (area) setPlace(area);
-      setLocNote(code ? `Pin ${code}${area ? ` · ${area}` : ""}` : "Location found. Type the pin code if it is missing.");
+      if (street) setAddress((current) => current || street);
+      if (area) setPlace((current) => current || area);
+      if (town) setCity((current) => current || town);
+      const written = [street, area, town, code].filter(Boolean).join(", ");
+      setLocNote(written ? written : "Location found. Type the address if a line is missing.");
     } catch {
       setLocNote("Could not read this place. Type the pin code.");
     } finally {
       setLocating(false);
     }
   }
+
+  useEffect(() => {
+    if (!person) return;
+    setProfilePhone(person.phone);
+    setProfileArea(person.area);
+  }, [person]);
 
   useEffect(() => {
     if (!person || page === "gallery") return;
@@ -231,31 +265,12 @@ export default function App() {
       try {
         const response = await fetch(`${houseOrigin()}/api/orders`);
         if (response.ok) {
-          const body = (await response.json()) as {
-            orders?: { id: string; salesName: string; buyer: string; pin: string; place: string; total: number; at: string }[];
-          };
+          const body = (await response.json()) as { orders?: DeskOrder[] };
           if (live && body.orders) setDeskOrders(body.orders);
         }
       } catch {
         /* the phone will try again */
       }
-      const house = await loadHouse();
-      if (!live || !house) return;
-      const remote = house.pieces;
-      const origin = house.origin;
-      setDeskCloth(
-        remote
-          .filter((item) => (item.photos?.length ? item.photos : [item.photo]).some((photo) => photo.includes("/uploads/")))
-          .map((item) => {
-            const photo = (item.photos ?? []).find((src) => src.includes("/uploads/")) ?? item.photo;
-            return {
-              id: item.id,
-              name: item.name,
-              collectionName: house.categories.find((category) => category.id === item.collectionId)?.name || item.collectionName,
-              uri: photo.startsWith("http") ? photo : `${origin}${photo}`,
-            };
-          }),
-      );
     }
     void pull();
     const timer = setInterval(() => void pull(), 6000);
@@ -278,7 +293,7 @@ export default function App() {
       setReached(true);
       const remote = house.pieces;
       const stamp = `${(house.sections ?? []).map((item) => item.title + item.collectionId).join(",")}@${house.categories.map((item) => item.id + item.name).join(",")}@${remote
-        .map((item) => `${item.id}:${item.name}:${item.collectionId}:${(item.photos?.length ? item.photos : [item.photo]).join(",")}`)
+        .map((item) => `${item.id}:${item.name}:${item.collectionId}:${item.held ? "hold" : "sell"}:${(item.photos?.length ? item.photos : [item.photo]).join(",")}`)
         .join("|")}`;
       if (stamp === seen.current) return;
       seen.current = stamp;
@@ -318,6 +333,7 @@ export default function App() {
             stock: item.stock,
             photos,
             source: photos[0],
+            held: Boolean(item.held),
           };
         }),
       );
@@ -334,49 +350,51 @@ export default function App() {
     };
   }, []);
 
+  const shelf = person?.role === "sales" ? library.filter((item) => !item.held) : library;
+
   const albums = useMemo(() => {
-    return remoteCategories.map((item) => ({
+    const rows = remoteCategories.map((item) => ({
       id: item.id,
       name: item.name,
       kind: item.kind,
       ground: item.ground,
-      cover: library.find((shot) => shot.collectionId === item.id) ?? null,
+      cover: shelf.find((shot) => shot.collectionId === item.id) ?? null,
     }));
-  }, [library, remoteCategories]);
+    return person?.role === "sales" ? rows.filter((item) => item.cover) : rows;
+  }, [person, remoteCategories, shelf]);
 
   const activeAlbum = albums.find((item) => item.id === collectionId) ?? albums[0];
-  const rail = library
+  const rail = shelf
     .filter((item) => item.collectionId === activeAlbum?.id)
     .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
   const needle = query.trim().toLowerCase();
   const gridData = (needle
-    ? library.filter((item) => `${item.name} ${item.collectionName}`.toLowerCase().includes(needle))
+    ? shelf.filter((item) => `${item.name} ${item.collectionName}`.toLowerCase().includes(needle))
     : onHome
       ? []
       : rail
   ).sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
-  const focus = library.find((item) => item.id === focusId) ?? null;
+  const focus = shelf.find((item) => item.id === focusId) ?? null;
   const lines = useMemo(
     () =>
       Object.entries(tray)
         .map(([id, qty]) => {
-          const shot = library.find((item) => item.id === id);
+          const shot = shelf.find((item) => item.id === id);
           return shot && qty > 0 ? { shot, qty } : null;
         })
         .filter((line): line is { shot: Shot; qty: number } => line !== null),
-    [library, tray],
+    [shelf, tray],
   );
   const total = lines.reduce((sum, line) => sum + line.shot.price * line.qty, 0);
   const count = lines.reduce((sum, line) => sum + line.qty, 0);
   const wishCount = Object.keys(wish).length;
-  const wished = library.filter((item) => wish[item.id]);
+  const wished = shelf.filter((item) => wish[item.id]);
   const tile = (width - 48) / 2;
   const thumb = Math.floor((width - 32 - 18) / 4);
   const hero = Math.min(Math.round(width * 1.05), Math.round(height * 0.5));
-  const card = (width - 40) / 2;
 
   function add(id: string) {
-    const shot = library.find((item) => item.id === id);
+    const shot = shelf.find((item) => item.id === id);
     if (!shot) return;
     setTray((current) => {
       const next = (current[id] ?? 0) + 1;
@@ -403,7 +421,7 @@ export default function App() {
 
   function openKind(kind: Kind) {
     setFilter(kind);
-    const first = library.find((item) => item.kind === kind);
+    const first = shelf.find((item) => item.kind === kind);
     if (first) setCollectionId(first.collectionId);
     setOnHome(false);
     setQuery("");
@@ -577,87 +595,81 @@ export default function App() {
   if (!person) {
     return (
       <View style={styles.sign}>
-        <StatusBar style="light" />
-        <Text style={styles.signKicker}>Sales sign in</Text>
-        <Text style={styles.signHero}>Sutra</Text>
-        <Text style={styles.signCopy}>
-          Super admin and admin open the order desk. Sales opens the gallery.
-        </Text>
-        <View style={styles.signForm}>
-          <Text style={styles.signLabel}>Login ID</Text>
-          <TextInput
-            value={loginId}
-            onChangeText={setLoginId}
-            autoCapitalize="none"
-            autoCorrect={false}
-            placeholder="meera"
-            placeholderTextColor="rgba(247,241,231,0.35)"
-            style={styles.signInput}
-          />
-          <Text style={styles.signLabel}>PIN</Text>
-          <TextInput
-            value={pin}
-            onChangeText={(value) => setPin(value.replace(/\D/g, "").slice(0, 4))}
-            keyboardType="number-pad"
-            maxLength={4}
-            secureTextEntry
-            placeholder="4 digits"
-            placeholderTextColor="rgba(247,241,231,0.35)"
-            style={styles.signInput}
-          />
-          {signError ? <Text style={styles.signError}>{signError}</Text> : null}
-          <Pressable style={styles.signButton} onPress={() => void enter()}>
-            <Text style={styles.signButtonText}>Sign in</Text>
-          </Pressable>
-          <Text style={styles.signHint}>super · 0001{"\n"}admin · 0002{"\n"}meera · 1011</Text>
-        </View>
+        <StatusBar style="dark" />
+        <ScrollView contentContainerStyle={styles.signScroll} keyboardShouldPersistTaps="handled">
+          <Text style={styles.signKicker}>The house on the road</Text>
+          <Text style={styles.signHero}>Sutra</Text>
+          <Text style={styles.signCopy}>Sign in with the ID and PIN you were given. Sales opens the shop. Super and admin open the desk.</Text>
+          <View style={styles.signCard}>
+            <Text style={styles.signLabel}>Login ID</Text>
+            <View style={styles.signField}>
+              <Ionicons name="person-outline" size={18} color="#7a2430" />
+              <TextInput
+                value={loginId}
+                onChangeText={setLoginId}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="meera"
+                placeholderTextColor="#b09a92"
+                style={styles.signInput}
+              />
+            </View>
+            <Text style={styles.signLabel}>PIN</Text>
+            <View style={styles.signField}>
+              <Ionicons name="lock-closed-outline" size={18} color="#7a2430" />
+              <TextInput
+                value={pin}
+                onChangeText={(value) => setPin(value.replace(/\D/g, "").slice(0, 4))}
+                keyboardType="number-pad"
+                maxLength={4}
+                secureTextEntry
+                placeholder="4 digits"
+                placeholderTextColor="#b09a92"
+                style={styles.signInput}
+              />
+            </View>
+            {signError ? <Text style={styles.signError}>{signError}</Text> : null}
+            <Pressable style={styles.signButton} onPress={() => void enter()}>
+              <Text style={styles.signButtonText}>Sign in</Text>
+            </Pressable>
+          </View>
+          <Text style={styles.signHint}>Try one of these</Text>
+          <View style={styles.signChips}>
+            <Text style={styles.signChip}>super · 0001</Text>
+            <Text style={styles.signChip}>admin · 0002</Text>
+            <Text style={styles.signChip}>meera · 1011</Text>
+          </View>
+        </ScrollView>
       </View>
     );
   }
 
+  async function setHold(id: string, held: boolean) {
+    setLibrary((current) => current.map((item) => (item.id === id ? { ...item, held } : item)));
+    try {
+      const response = await fetch(`${houseOrigin()}/api/hold`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, held }),
+      });
+      if (!response.ok) throw new Error("hold");
+    } catch {
+      setLibrary((current) => current.map((item) => (item.id === id ? { ...item, held: !held } : item)));
+    }
+  }
+
   if (person.role !== "sales") {
     return (
-      <View style={styles.paper}>
-        <StatusBar style="dark" />
-        <ScrollView style={styles.fill} contentContainerStyle={styles.pad}>
-          <View style={styles.lookHead}>
-            <View>
-              <Text style={styles.kicker}>{person.role === "super" ? "Super admin" : "Admin"}</Text>
-              <Text style={styles.pageTitle}>{person.name.split(" ")[0]}</Text>
-            </View>
-            <Pressable onPress={signOut}>
-              <Text style={styles.back}>Sign out</Text>
-            </Pressable>
-          </View>
-          <Text style={styles.orderLede}>
-            Photos uploaded from the computer show here, then on the sales gallery.
-            {deskCloth.length === 0 ? " None yet." : ` ${deskCloth.length} uploaded.`}
-          </Text>
-          {deskCloth.map((piece) => (
-            <View key={piece.id} style={styles.histCard}>
-              <Image source={{ uri: piece.uri }} resizeMode="contain" style={styles.deskPhoto} />
-              <Text style={styles.histShop}>{piece.name}</Text>
-              <Text style={styles.histMeta}>{piece.collectionName}</Text>
-            </View>
-          ))}
-          <Text style={styles.orderLede}>
-            Orders written on a sales phone show up here. {deskOrders.length === 0 ? "None yet." : `${deskOrders.length} so far.`}
-          </Text>
-          <DeskBars orders={deskOrders} />
-          {deskOrders.map((order) => (
-            <View key={order.id} style={styles.histCard}>
-              <Text style={styles.histShop}>{order.buyer}</Text>
-              <Text style={styles.histMeta}>
-                {order.salesName}
-                {order.pin ? ` · Pin ${order.pin}` : ""}
-                {order.place ? ` · ${order.place}` : ""}
-              </Text>
-              <Text style={styles.histMeta}>{writtenAt(new Date(order.at).getTime())}</Text>
-              <Text style={styles.histTotal}>{inr(order.total)}</Text>
-            </View>
-          ))}
-        </ScrollView>
-      </View>
+      <DeskHouse
+        role={person.role}
+        onOut={signOut}
+        library={library}
+        categories={remoteCategories}
+        sections={homeSections}
+        orders={deskOrders}
+        reached={reached}
+        onHold={(id, held) => void setHold(id, held)}
+      />
     );
   }
 
@@ -744,99 +756,96 @@ export default function App() {
   }
 
   if (page === "order") {
+    const fullAddress = [address.trim(), place.trim(), city.trim(), postcode.trim() && `Pin ${postcode.trim()}`].filter(Boolean).join(", ");
     return (
-      <View style={styles.paper}>
+      <View style={styles.store}>
         <StatusBar style="dark" />
-        <View style={styles.backBar}>
-          <BackButton onPress={goBack} />
+        <View style={styles.navyBar}>
+          <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
+            <Ionicons name="chevron-back" size={22} color="#7a2430" />
+          </Pressable>
+          <Text style={styles.wishTitle}>Order</Text>
+          <Text style={styles.wishCount}>{count}</Text>
         </View>
-        <ScrollView style={styles.fill} contentContainerStyle={styles.pad}>
-        <Text style={styles.kicker}>Write it here</Text>
-        <Text style={styles.pageTitle}>The order</Text>
-        <Text style={styles.orderLede}>Type the client and the address. The pin code is taken from where you are standing.</Text>
-        <Field label="Client name" value={buyer} onChange={setBuyer} />
-        <Field label="Address" value={address} onChange={setAddress} multiline />
-        <Pressable style={styles.fetchBtn} disabled={locating} onPress={() => void loadPlace()}>
-          <Text style={styles.fetchBtnText}>{locating ? "Finding this place…" : postcode ? "Fetch again" : "Fetch pin code"}</Text>
-        </Pressable>
-        {locNote ? <Text style={styles.locNote}>{locNote}</Text> : null}
-        <Field label="Pin code" value={postcode} onChange={(value) => setPostcode(value.replace(/\D/g, "").slice(0, 6))} keyboard="number-pad" />
-        <Field label="Area" value={place} onChange={setPlace} />
-        <Field label="Shop" value={shop} onChange={setShop} />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.shopRow}>
-          {shops.map((item) => {
-            const on = shop === item.shop;
-            return (
-              <Pressable key={item.shop} style={[styles.shop, on && styles.shopOn]} onPress={() => setShop(item.shop)}>
-                <Text style={[styles.shopText, on && styles.shopTextOn]}>{item.shop}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-        <Field label="Note" value={note} onChange={setNote} />
-        {formError ? <Text style={styles.formError}>{formError}</Text> : null}
-        <Pressable onPress={() => setPage("cart")}>
-          <Text style={styles.back}>Edit cart · {count}</Text>
-        </Pressable>
-        {lines.map((line) => (
-          <View key={line.shot.id} style={styles.line}>
-            <Image source={line.shot.source} style={styles.thumb} />
-            <View style={styles.lineCopy}>
-              {line.shot.brand ? <Text style={styles.brandLine}>{line.shot.brand}</Text> : null}
-              <Text style={styles.lineName}>{line.shot.name}</Text>
-              <Text style={styles.muted}>
-                {line.qty} × {inr(line.shot.price)}
-              </Text>
-            </View>
-            <Text style={styles.stepQty}>{inr(line.shot.price * line.qty)}</Text>
+        <ScrollView style={styles.fill} contentContainerStyle={styles.orderPad} keyboardShouldPersistTaps="handled">
+          <Text style={styles.orderLede}>Write the client and the full address. Use this location fills the street, area, city, and pin.</Text>
+          <View style={styles.signCard}>
+            <Text style={styles.signLabel}>Client</Text>
+            <Field label="Name" value={buyer} onChange={setBuyer} />
+            <Field label="Shop" value={shop} onChange={setShop} />
+            <Text style={styles.signLabel}>Address</Text>
+            <Field label="Street, building" value={address} onChange={setAddress} multiline />
+            <Field label="Area" value={place} onChange={setPlace} />
+            <Field label="City" value={city} onChange={setCity} />
+            <Field label="Pin code" value={postcode} onChange={(value) => setPostcode(value.replace(/\D/g, "").slice(0, 6))} keyboard="number-pad" />
+            <Pressable style={styles.fetchBtn} disabled={locating} onPress={() => void loadPlace()}>
+              <Text style={styles.fetchBtnText}>{locating ? "Finding this place…" : "Use this location"}</Text>
+            </Pressable>
+            {locNote ? <Text style={styles.locNote}>{locNote}</Text> : null}
+            <Field label="Note for the house" value={note} onChange={setNote} multiline />
           </View>
-        ))}
-        <View style={styles.totalRow}>
-          <Text style={styles.muted}>Wholesale</Text>
-          <Text style={styles.total}>{inr(total)}</Text>
-        </View>
-        <Pressable
-          style={[styles.maroon, count === 0 && styles.off]}
-          disabled={count === 0}
-          onPress={() => {
-            if (!buyer.trim() || !address.trim()) {
-              setFormError("Type the client name and the address.");
-              return;
-            }
-            setFormError(null);
-            const saved = {
-              id: `ord-${Date.now()}`,
-              at: Date.now(),
-              shop,
-              buyer: buyer.trim(),
-              address: address.trim(),
-              pin: postcode,
-              place: place.trim() || person.area,
-              note: note.trim(),
-              lines: lines.map((line) => ({
-                id: line.shot.id,
-                name: line.shot.brand ? `${line.shot.brand} · ${line.shot.name}` : line.shot.name,
-                qty: line.qty,
-                amount: line.shot.price * line.qty,
-              })),
-              total,
-              lat: spot?.lat ?? 0,
-              lng: spot?.lng ?? 0,
-            };
-            remember(saved);
-            void tellDesk(saved);
-            setTray({});
-            setBuyer("");
-            setAddress("");
-            setPostcode("");
-            setPlace("");
-            setLocNote(null);
-            setNote("");
-            setPage("slip");
-          }}
-        >
-          <Text style={styles.maroonText}>Place this order</Text>
-        </Pressable>
+          {formError ? <Text style={styles.formError}>{formError}</Text> : null}
+          <View style={styles.signCard}>
+            {lines.map((line) => (
+              <View key={line.shot.id} style={styles.line}>
+                <Image source={line.shot.source} style={styles.thumb} />
+                <View style={styles.lineCopy}>
+                  <Text style={styles.lineName}>{line.shot.name}</Text>
+                  <Text style={styles.muted}>
+                    {line.qty} × {inr(line.shot.price)}
+                  </Text>
+                </View>
+                <Text style={styles.stepQty}>{inr(line.shot.price * line.qty)}</Text>
+              </View>
+            ))}
+            <View style={styles.totalRow}>
+              <Text style={styles.muted}>Wholesale</Text>
+              <Text style={styles.total}>{inr(total)}</Text>
+            </View>
+          </View>
+          <Pressable
+            style={[styles.signButton, count === 0 && styles.off]}
+            disabled={count === 0}
+            onPress={() => {
+              if (!buyer.trim() || !address.trim() || !place.trim() || !city.trim() || postcode.trim().length < 6) {
+                setFormError("Fill the name, street, area, city, and a 6-digit pin.");
+                return;
+              }
+              setFormError(null);
+              const saved = {
+                id: `ord-${Date.now()}`,
+                at: Date.now(),
+                shop: shop.trim() || buyer.trim(),
+                buyer: buyer.trim(),
+                address: fullAddress,
+                pin: postcode,
+                place: [place.trim(), city.trim()].filter(Boolean).join(", "),
+                note: note.trim(),
+                lines: lines.map((line) => ({
+                  id: line.shot.id,
+                  name: line.shot.name,
+                  qty: line.qty,
+                  amount: line.shot.price * line.qty,
+                })),
+                total,
+                lat: spot?.lat ?? 0,
+                lng: spot?.lng ?? 0,
+              };
+              remember(saved);
+              void tellDesk(saved);
+              setTray({});
+              setBuyer("");
+              setAddress("");
+              setPostcode("");
+              setPlace("");
+              setCity("");
+              setLocNote(null);
+              setNote("");
+              setPage("slip");
+            }}
+          >
+            <Text style={styles.signButtonText}>Place this order</Text>
+          </Pressable>
         </ScrollView>
       </View>
     );
@@ -844,63 +853,92 @@ export default function App() {
 
   if (page === "profile") {
     return (
-      <View style={styles.paper}>
+      <View style={styles.store}>
         <StatusBar style="dark" />
-        <View style={styles.backBar}>
-          <BackButton onPress={goBack} />
-        </View>
-        <ScrollView style={styles.fill} contentContainerStyle={styles.pad}>
-        <Text style={styles.kicker}>Signed in</Text>
-        <View style={styles.profileHero}>
-          <View style={styles.avatarLg}>
-            <Text style={styles.avatarLgText}>{person.name.slice(0, 1)}</Text>
-          </View>
-          <View style={styles.profileCopy}>
-            <Text style={styles.profileName}>{person.name}</Text>
-            <Text style={styles.muted}>ID {person.id}</Text>
-            <Text style={styles.muted}>
-              {person.area}
-              {person.phone ? ` · ${person.phone}` : ""}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.statRow}>
-          <View style={styles.stat}>
-            <Text style={styles.statNum}>{history.length}</Text>
-            <Text style={styles.statLabel}>Orders</Text>
-          </View>
-          <View style={styles.stat}>
-            <Text style={styles.statNum}>{wishCount}</Text>
-            <Text style={styles.statLabel}>Wishlist</Text>
-          </View>
-          <View style={styles.stat}>
-            <Text style={styles.statNum}>{count}</Text>
-            <Text style={styles.statLabel}>Cart</Text>
-          </View>
-        </View>
-        <View style={styles.menuCard}>
-          <Pressable style={styles.menuRow} onPress={() => setPage("history")}>
-            <Text style={styles.menuText}>Order history</Text>
-            <Text style={styles.menuGo}>Open</Text>
+        <View style={styles.navyBar}>
+          <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
+            <Ionicons name="chevron-back" size={22} color="#7a2430" />
           </Pressable>
-          <Pressable
-            style={styles.menuRow}
-            onPress={() => {
-              setMenuFrom("profile");
-              setPage("wishlist");
-            }}
-          >
-            <Text style={styles.menuText}>Wishlist</Text>
-            <Text style={styles.menuGo}>{wishCount > 0 ? String(wishCount) : "Open"}</Text>
-          </Pressable>
-          <Pressable style={[styles.menuRow, styles.menuLast]} onPress={openCart}>
-            <Text style={styles.menuText}>Cart</Text>
-            <Text style={styles.menuGo}>{count > 0 ? inr(total) : "Empty"}</Text>
+          <Text style={styles.wishTitle}>Account</Text>
+          <Pressable onPress={signOut} hitSlop={8}>
+            <Text style={styles.wishCount}>Out</Text>
           </Pressable>
         </View>
-        <Pressable style={styles.signOutBtn} onPress={signOut}>
-          <Text style={styles.back}>Sign out</Text>
-        </Pressable>
+        <ScrollView style={styles.fill} contentContainerStyle={styles.orderPad} keyboardShouldPersistTaps="handled">
+          <View style={styles.profileHero}>
+            <View style={styles.avatarLg}>
+              <Text style={styles.avatarLgText}>{person.name.slice(0, 1)}</Text>
+            </View>
+            <View style={styles.profileCopy}>
+              <Text style={styles.profileName}>{person.name}</Text>
+              <Text style={styles.muted}>ID {person.id}</Text>
+            </View>
+          </View>
+          <View style={styles.statRow}>
+            <Pressable style={styles.stat} onPress={() => setPage("history")}>
+              <Text style={styles.statNum}>{history.length}</Text>
+              <Text style={styles.statLabel}>Orders</Text>
+            </Pressable>
+            <Pressable
+              style={styles.stat}
+              onPress={() => {
+                setMenuFrom("profile");
+                setPage("wishlist");
+              }}
+            >
+              <Text style={styles.statNum}>{wishCount}</Text>
+              <Text style={styles.statLabel}>Wishlist</Text>
+            </Pressable>
+            <Pressable style={styles.stat} onPress={openCart}>
+              <Text style={styles.statNum}>{count}</Text>
+              <Text style={styles.statLabel}>Cart</Text>
+            </Pressable>
+          </View>
+          <View style={styles.signCard}>
+            <Text style={styles.signLabel}>Required</Text>
+            <Field
+              label="Phone · required"
+              value={profilePhone}
+              onChange={(value) => setProfilePhone(value.replace(/\D/g, "").slice(0, 10))}
+              keyboard="number-pad"
+            />
+            <Field label="Area · required" value={profileArea} onChange={setProfileArea} />
+            {profileNote ? <Text style={profileNote === "Saved." ? styles.locNote : styles.formError}>{profileNote}</Text> : null}
+            <Pressable
+              style={styles.signButton}
+              onPress={() => {
+                if (profilePhone.length < 10 || !profileArea.trim()) {
+                  setProfileNote("Phone and area are required.");
+                  return;
+                }
+                setPerson({ ...person, phone: profilePhone, area: profileArea.trim() });
+                setPlace((current) => current || profileArea.trim());
+                setProfileNote("Saved.");
+              }}
+            >
+              <Text style={styles.signButtonText}>Save</Text>
+            </Pressable>
+          </View>
+          <View style={styles.menuCard}>
+            <Pressable style={styles.menuRow} onPress={() => setPage("history")}>
+              <Text style={styles.menuText}>Order history</Text>
+              <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+            </Pressable>
+            <Pressable
+              style={styles.menuRow}
+              onPress={() => {
+                setMenuFrom("profile");
+                setPage("wishlist");
+              }}
+            >
+              <Text style={styles.menuText}>Wishlist</Text>
+              <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+            </Pressable>
+            <Pressable style={[styles.menuRow, styles.menuLast]} onPress={openCart}>
+              <Text style={styles.menuText}>Cart</Text>
+              <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+            </Pressable>
+          </View>
         </ScrollView>
       </View>
     );
@@ -953,13 +991,13 @@ export default function App() {
   if (page === "wishlist") {
     return (
       <View style={styles.store}>
-        <StatusBar style="light" />
+        <StatusBar style="dark" />
         <View style={styles.navyBar}>
-          <Pressable onPress={goBack} hitSlop={12}>
-            <Text style={styles.navyIcon}>Back</Text>
+          <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
+            <Ionicons name="chevron-back" size={22} color="#7a2430" />
           </Pressable>
           <Text style={styles.wishTitle}>Wishlist</Text>
-          <Text style={styles.navyIcon}>{wished.length}</Text>
+          <Text style={styles.wishCount}>{wished.length}</Text>
         </View>
         <FlatList
           style={styles.fill}
@@ -983,7 +1021,8 @@ export default function App() {
               item={item}
               tile={tile}
               saved
-              inCart={Boolean(tray[item.id])}
+              qty={tray[item.id] ?? 0}
+              onLess={() => setQty(item.id, (tray[item.id] ?? 0) - 1)}
               onOpen={() => openShot(item)}
               onWish={() => toggleWish(item.id)}
               onAdd={() => add(item.id)}
@@ -993,11 +1032,11 @@ export default function App() {
         {wished.length > 0 ? (
           <View style={styles.shopBar}>
             <Pressable style={styles.shopTab} onPress={() => setPage("gallery")}>
-              <Text style={styles.shopTabMark}>⌂</Text>
+              <Ionicons name="home-outline" size={22} color="#8d736c" />
               <Text style={styles.shopTabText}>Shop</Text>
             </Pressable>
             <Pressable style={styles.shopTab} onPress={openCart}>
-              <Text style={[styles.shopTabMark, styles.tabOn]}>{count > 0 ? count : "▣"}</Text>
+              <Ionicons name="bag-handle" size={22} color="#7a2430" />
               <Text style={[styles.shopTabText, styles.tabOn]}>{count > 0 ? `Bag · ${inr(total)}` : "Bag"}</Text>
             </Pressable>
           </View>
@@ -1012,7 +1051,7 @@ export default function App() {
     const photos = shot.photos.map((source, photoIndex) => ({ key: `${shot.id}-${photoIndex}`, source }));
     const off = shot.mrp > shot.price ? Math.round((1 - shot.price / shot.mrp) * 100) : 0;
     const saved = Boolean(wish[shot.id]);
-    const others = library.filter((item) => item.collectionId === shot.collectionId && item.id !== shot.id);
+    const others = shelf.filter((item) => item.collectionId === shot.collectionId && item.id !== shot.id);
     const shown = shot.photos.length > 4 ? 3 : shot.photos.length;
     const extra = shot.photos.length - shown;
     return (
@@ -1028,6 +1067,7 @@ export default function App() {
               onSwipe={(dir) => showPhoto(Math.min(Math.max(at + dir, 0), photos.length - 1))}
             />
             <Pressable style={styles.zoomChip} onPress={() => setZoomOpen(true)}>
+              <Ionicons name="scan-outline" size={16} color="#fff" />
               <Text style={styles.zoomChipText}>Zoom</Text>
             </Pressable>
             <View style={styles.photoPill}>
@@ -1064,50 +1104,65 @@ export default function App() {
             </View>
           ) : null}
           <View style={styles.productCopy}>
-            {shot.brand ? <Text style={styles.brandLine}>{shot.brand}</Text> : null}
+            <Text style={styles.brandLine}>{shot.collectionName}</Text>
             <Text style={styles.viewerName}>{shot.name}</Text>
-            <Text style={styles.muted}>
-              {shot.fabric} · {shot.collectionName}
-              {shot.photos.length > 1 ? ` · ${shot.photos.length} photos` : ""}
-            </Text>
             <View style={styles.priceRow}>
               <Text style={styles.viewerPrice}>{inr(shot.price)}</Text>
               {off > 0 ? <Text style={styles.mrp}>{inr(shot.mrp)}</Text> : null}
               {off > 0 ? <Text style={styles.offTag}>{off}% off</Text> : null}
             </View>
-            <Text style={styles.stockLine}>{shot.stock} in stock</Text>
+            <View style={styles.factRow}>
+              <Text style={styles.fact}>{shot.fabric}</Text>
+              <Text style={styles.fact}>{shot.stock} in stock</Text>
+              {shot.photos.length > 1 ? <Text style={styles.fact}>{shot.photos.length} photos</Text> : null}
+            </View>
+            <ClothActions sources={shot.photos} name={shot.name} index={at} />
             {others.length > 0 ? (
               <View>
                 <Text style={styles.moreLabel}>More in {shot.collectionName}</Text>
-                <View style={styles.moreGrid}>
-                  {others.map((item) => (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dealRail}>
+                  {others.slice(0, 8).map((item) => (
                     <ClothCard
                       key={item.id}
                       item={item}
-                      tile={card}
+                      tile={Math.floor((width - 48) / 2.3)}
                       saved={Boolean(wish[item.id])}
-                      inCart={Boolean(tray[item.id])}
+                      qty={tray[item.id] ?? 0}
+              onLess={() => setQty(item.id, (tray[item.id] ?? 0) - 1)}
                       onOpen={() => openShot(item)}
                       onWish={() => toggleWish(item.id)}
                       onAdd={() => add(item.id)}
                     />
                   ))}
-                </View>
+                </ScrollView>
               </View>
             ) : null}
           </View>
         </ScrollView>
         <View style={styles.buyBar}>
           <Pressable style={[styles.wishBtn, saved && styles.wishBtnOn]} onPress={() => toggleWish(shot.id)}>
-            <Text style={[styles.wishBtnText, saved && styles.wishBtnTextOn]}>{saved ? "♥  Wishlisted" : "♡  Wishlist"}</Text>
+            <Ionicons name={saved ? "heart" : "heart-outline"} size={18} color={saved ? "#7a2430" : "#3c2a26"} />
+            <Text style={[styles.wishBtnText, saved && styles.wishBtnTextOn]}>{saved ? "Saved" : "Wishlist"}</Text>
           </Pressable>
-          <Pressable style={styles.cartBtn} onPress={() => ((tray[shot.id] ?? 0) > 0 ? openCart() : add(shot.id))}>
-            <Text style={styles.cartBtnText}>{(tray[shot.id] ?? 0) > 0 ? "Go to cart" : "Add to cart"}</Text>
-          </Pressable>
+          {(tray[shot.id] ?? 0) > 0 ? (
+            <View style={[styles.cartBtn, styles.qtyBar]}>
+              <Pressable onPress={() => setQty(shot.id, (tray[shot.id] ?? 0) - 1)} hitSlop={10}>
+                <Ionicons name="remove" size={22} color="#fff" />
+              </Pressable>
+              <Text style={styles.cartBtnText}>{tray[shot.id]}</Text>
+              <Pressable onPress={() => add(shot.id)} hitSlop={10}>
+                <Ionicons name="add" size={24} color="#fff" />
+              </Pressable>
+            </View>
+          ) : (
+            <Pressable style={styles.cartBtn} onPress={() => add(shot.id)}>
+              <Text style={styles.cartBtnText}>Add to cart</Text>
+            </Pressable>
+          )}
         </View>
         <BackButton floating onPress={goBack} />
         <Pressable style={[styles.heartHit, styles.heartFloat]} onPress={() => toggleWish(shot.id)}>
-          <Text style={[styles.heartMark, saved && styles.heartOn]}>{saved ? "♥" : "♡"}</Text>
+          <Ionicons name={saved ? "heart" : "heart-outline"} size={22} color={saved ? "#7a2430" : "#3c2a26"} />
         </Pressable>
         {count > 0 ? (
           <Pressable style={styles.orderLink} onPress={openCart}>
@@ -1150,12 +1205,12 @@ export default function App() {
   }
 
   const deal = Math.floor((width - 40) / 2.45);
-  const sareeCover = library.find((item) => item.kind === "saree") ?? null;
-  const dressCover = library.find((item) => item.kind === "dress") ?? null;
+  const sareeCover = shelf.find((item) => item.kind === "saree") ?? null;
+  const dressCover = shelf.find((item) => item.kind === "dress") ?? null;
 
   return (
     <View style={styles.store}>
-      <StatusBar style="light" />
+      <StatusBar style="dark" />
       <FlatList
         key="gallery"
         data={gridData}
@@ -1176,18 +1231,22 @@ export default function App() {
             <View style={styles.navyBar}>
               <Text style={styles.shopMark}>Sutra</Text>
               <View style={styles.navyIcons}>
-                <Pressable onPress={() => setPage("wishlist")} hitSlop={8}>
-                  <Text style={styles.navyIcon}>{wishCount > 0 ? "♥" : "♡"}</Text>
+                <Pressable onPress={() => setPage("wishlist")} hitSlop={8} style={styles.iconBtn}>
+                  <Ionicons name={wishCount > 0 ? "heart" : "heart-outline"} size={20} color="#7a2430" />
                 </Pressable>
-                <Pressable onPress={openCart} hitSlop={8}>
-                  <Text style={styles.navyIcon}>Bag{count > 0 ? ` ${count}` : ""}</Text>
+                <Pressable onPress={openCart} hitSlop={8} style={styles.iconBtn}>
+                  <Ionicons name="bag-handle-outline" size={20} color="#7a2430" />
+                  {count > 0 ? (
+                    <View style={styles.badge}>
+                      <Text style={styles.badgeText}>{count}</Text>
+                    </View>
+                  ) : null}
                 </Pressable>
-                <Text style={styles.navyIcon}>⌕</Text>
               </View>
             </View>
             <View style={styles.searchWrap}>
               <View style={styles.searchBox}>
-                <Text style={styles.searchGlyph}>⌕</Text>
+                <Ionicons name="search" size={16} color="#7a2430" />
                 <TextInput
                   value={query}
                   onChangeText={setQuery}
@@ -1215,20 +1274,51 @@ export default function App() {
                         {entry.cover ? (
                           <Image source={entry.cover.source} resizeMode="cover" style={StyleSheet.absoluteFill} />
                         ) : null}
+                        <View style={styles.kindShade} />
+                        <Text style={styles.kindLabel}>{entry.label}</Text>
                       </View>
-                      <Text style={styles.kindLabel}>{entry.label}</Text>
                     </Pressable>
                   ))}
                 </View>
+                <Text style={styles.railLabel}>Categories</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.albums}>
+                  {albums.map((album) => (
+                    <Pressable
+                      key={album.id}
+                      onPress={() => {
+                        setFilter(album.kind);
+                        setCollectionId(album.id);
+                        setOnHome(false);
+                        setQuery("");
+                      }}
+                    >
+                      {album.cover ? (
+                        <View style={styles.album}>
+                          <Image source={album.cover.source} resizeMode="cover" style={styles.albumPhoto} />
+                        </View>
+                      ) : (
+                        <View style={[styles.album, { backgroundColor: album.ground }]} />
+                      )}
+                      <Text style={styles.albumName} numberOfLines={2}>
+                        {album.name}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
                 {homeSections.map((section, index) => {
-                  const shots = library
+                  const shots = shelf
                     .filter((item) => item.collectionId === section.collectionId)
                     .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
+                  if (shots.length === 0) return null;
                   const layout = index % 3;
                   const tileW = (width - 42) / 2;
                   return (
                     <View key={section.id}>
-                      <Text style={styles.blockTitle}>{section.title.toUpperCase()}</Text>
+                      <View style={styles.titleRow}>
+                        <View style={styles.titleRule} />
+                        <Text style={styles.blockTitle}>{section.title}</Text>
+                        <View style={styles.titleRule} />
+                      </View>
                       {shots.length === 0 ? (
                         <Text style={styles.emptyAlbum}>Nothing in this section yet. Upload cloth into it from the computer.</Text>
                       ) : layout === 0 ? (
@@ -1239,8 +1329,12 @@ export default function App() {
                               resizeMode={shots[0].id.startsWith("u") ? "contain" : "cover"}
                               style={StyleSheet.absoluteFill}
                             />
-                            <View style={styles.shopNowPill}>
-                              <Text style={styles.shopNowText}>SHOP NOW</Text>
+                            <View style={styles.bannerScrim} />
+                            <View style={styles.bannerCopy}>
+                              <Text style={styles.bannerTitle}>{section.title}</Text>
+                              <View style={styles.shopNowPill}>
+                                <Text style={styles.shopNowText}>Shop now</Text>
+                              </View>
                             </View>
                           </Pressable>
                           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dealRail}>
@@ -1250,7 +1344,8 @@ export default function App() {
                                 item={shot}
                                 tile={deal}
                                 saved={Boolean(wish[shot.id])}
-                                inCart={Boolean(tray[shot.id])}
+                                qty={tray[shot.id] ?? 0}
+                                onLess={() => setQty(shot.id, (tray[shot.id] ?? 0) - 1)}
                                 onOpen={() => openShot(shot)}
                                 onWish={() => toggleWish(shot.id)}
                                 onAdd={() => add(shot.id)}
@@ -1278,22 +1373,29 @@ export default function App() {
                           {shots.slice(0, 4).map((shot) => (
                             <Pressable key={shot.id} style={[styles.quadTile, { width: tileW, height: tileW }]} onPress={() => openShot(shot)}>
                               <Image source={shot.source} resizeMode="cover" style={StyleSheet.absoluteFill} />
-                              <Text style={styles.quadLabel} numberOfLines={1}>
-                                {shot.name}
-                              </Text>
+                              <View style={styles.quadChip}>
+                                <Text style={styles.quadLabel} numberOfLines={1}>
+                                  {shot.name}
+                                </Text>
+                              </View>
                             </Pressable>
                           ))}
                         </View>
                       )}
                       <Pressable style={styles.viewAll} onPress={() => showSection(section)}>
-                        <Text style={styles.viewAllText}>View All</Text>
+                        <Text style={styles.viewAllText}>View all</Text>
+                        <Ionicons name="arrow-forward" size={16} color="#7a2430" />
                       </Pressable>
                     </View>
                   );
                 })}
               </>
             ) : (
-              <Text style={styles.blockTitle}>{(activeAlbum?.name ?? "Cloth").toUpperCase()}</Text>
+              <View style={styles.titleRow}>
+                <View style={styles.titleRule} />
+                <Text style={styles.blockTitle}>{activeAlbum?.name ?? "Cloth"}</Text>
+                <View style={styles.titleRule} />
+              </View>
             )}
           </View>
         }
@@ -1302,7 +1404,8 @@ export default function App() {
             item={item}
             tile={tile}
             saved={Boolean(wish[item.id])}
-            inCart={Boolean(tray[item.id])}
+            qty={tray[item.id] ?? 0}
+              onLess={() => setQty(item.id, (tray[item.id] ?? 0) - 1)}
             onOpen={() => openShot(item)}
             onWish={() => toggleWish(item.id)}
             onAdd={() => add(item.id)}
@@ -1317,7 +1420,7 @@ export default function App() {
             setQuery("");
           }}
         >
-          <Text style={[styles.shopTabMark, onHome && !needle && styles.tabOn]}>⌂</Text>
+          <Ionicons name={onHome && !needle ? "home" : "home-outline"} size={22} color={onHome && !needle ? "#7a2430" : "#8d736c"} />
           <Text style={[styles.shopTabText, onHome && !needle && styles.tabOn]}>Home</Text>
         </Pressable>
         <Pressable
@@ -1327,11 +1430,18 @@ export default function App() {
             setQuery("");
           }}
         >
-          <Text style={[styles.shopTabMark, !onHome && !needle && styles.tabOn]}>▦</Text>
+          <Ionicons name={!onHome && !needle ? "grid" : "grid-outline"} size={20} color={!onHome && !needle ? "#7a2430" : "#8d736c"} />
           <Text style={[styles.shopTabText, !onHome && !needle && styles.tabOn]}>Collection</Text>
         </Pressable>
         <Pressable style={styles.shopTab} onPress={openCart}>
-          <Text style={[styles.shopTabMark, count > 0 && styles.tabOn]}>{count > 0 ? count : "▣"}</Text>
+          <View>
+            <Ionicons name={count > 0 ? "bag-handle" : "bag-handle-outline"} size={22} color={count > 0 ? "#7a2430" : "#8d736c"} />
+            {count > 0 ? (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{count}</Text>
+              </View>
+            ) : null}
+          </View>
           <Text style={[styles.shopTabText, count > 0 && styles.tabOn]}>Bag</Text>
         </Pressable>
         <Pressable
@@ -1341,13 +1451,571 @@ export default function App() {
             if (trend) showSection(trend);
           }}
         >
-          <Text style={styles.shopTabMark}>✦</Text>
+          <Ionicons name="flame-outline" size={22} color="#8d736c" />
           <Text style={styles.shopTabText}>Trending</Text>
         </Pressable>
         <Pressable style={styles.shopTab} onPress={() => setPage("profile")}>
-          <Text style={styles.shopTabMark}>{person.name.slice(0, 1)}</Text>
+          <Ionicons name="person-outline" size={22} color="#8d736c" />
           <Text style={styles.shopTabText}>Account</Text>
         </Pressable>
+      </View>
+    </View>
+  );
+}
+
+type DeskTab = "floor" | "showroom" | "collections" | "orders" | "places" | "team";
+
+const DESK_TABS: { id: DeskTab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { id: "floor", label: "Floor", icon: "speedometer-outline" },
+  { id: "showroom", label: "Showroom", icon: "storefront-outline" },
+  { id: "collections", label: "Collections", icon: "albums-outline" },
+  { id: "orders", label: "Orders", icon: "receipt-outline" },
+  { id: "places", label: "Places", icon: "location-outline" },
+  { id: "team", label: "Team", icon: "people-outline" },
+];
+
+function sameDay(at: string) {
+  const date = new Date(at);
+  const now = new Date();
+  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+}
+
+function ClothActions({ sources, name, index }: { sources: ImageSourcePropType[]; name: string; index: number }) {
+  const [note, setNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const photo = sources[index] ?? sources[0];
+
+  async function share() {
+    if (!photo || busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      await shareOnWhatsApp(photo, name);
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "Could not share this photo.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    if (busy || sources.length === 0) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      await saveClothPhotos(sources, name);
+      setNote(sources.length === 1 ? "Saved on this phone." : `Saved ${sources.length} photos on this phone.`);
+    } catch (error) {
+      setNote(error instanceof Error ? error.message : "Could not save these photos.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <View style={[styles.actionCard, busy && styles.actionBusy]}>
+      <Text style={styles.actionKicker}>Share this cloth</Text>
+      <View style={styles.actionRow}>
+        <Pressable style={styles.actionItem} onPress={() => void share()} disabled={busy}>
+          <View style={[styles.actionIcon, styles.actionWhats]}>
+            <Ionicons name="logo-whatsapp" size={22} color="#fff" />
+          </View>
+          <Text style={styles.actionLabel}>WhatsApp</Text>
+          <Text style={styles.actionHint}>This photo</Text>
+        </Pressable>
+        <View style={styles.actionSplit} />
+        <Pressable style={styles.actionItem} onPress={() => void save()} disabled={busy}>
+          <View style={[styles.actionIcon, styles.actionSave]}>
+            <Ionicons name="download-outline" size={22} color="#7a2430" />
+          </View>
+          <Text style={styles.actionLabel}>Download</Text>
+          <Text style={styles.actionHint}>{sources.length === 1 ? "1 photo" : `${sources.length} photos`}</Text>
+        </Pressable>
+      </View>
+      {note ? <Text style={styles.actionNote}>{note}</Text> : null}
+    </View>
+  );
+}
+
+function HoldSignal({ held, onHold, compact }: { held: boolean; onHold: (held: boolean) => void; compact?: boolean }) {
+  if (compact) {
+    return (
+      <View style={styles.signalMini}>
+        <Pressable style={[styles.signalMiniBtn, !held && styles.signalGreen]} onPress={() => onHold(false)}>
+          <Text style={[styles.signalMiniText, !held && { color: "#fff" }]}>Sell</Text>
+        </Pressable>
+        <Pressable style={[styles.signalMiniBtn, held && styles.signalRed]} onPress={() => onHold(true)}>
+          <Text style={[styles.signalMiniText, held && { color: "#fff" }]}>Hold</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  return (
+    <View style={styles.actionCard}>
+      <Text style={styles.actionKicker}>{held ? "On hold" : "On sale"}</Text>
+      <View style={styles.actionRow}>
+        <Pressable style={styles.actionItem} onPress={() => onHold(false)}>
+          <View style={[styles.actionIcon, !held ? styles.signalGreen : styles.signalIdle]}>
+            <Ionicons name="checkmark" size={20} color={!held ? "#fff" : "#8d736c"} />
+          </View>
+          <Text style={[styles.actionLabel, !held && styles.actionLabelOn]}>Sell</Text>
+          <Text style={styles.actionHint}>Sales can see it</Text>
+        </Pressable>
+        <View style={styles.actionSplit} />
+        <Pressable style={styles.actionItem} onPress={() => onHold(true)}>
+          <View style={[styles.actionIcon, held ? styles.signalRed : styles.signalIdle]}>
+            <Ionicons name="pause" size={18} color={held ? "#fff" : "#8d736c"} />
+          </View>
+          <Text style={[styles.actionLabel, held && styles.actionLabelHold]}>Hold</Text>
+          <Text style={styles.actionHint}>Hidden from sales</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+function DeskHouse({
+  role,
+  onOut,
+  library,
+  categories,
+  sections,
+  orders,
+  reached,
+  onHold,
+}: {
+  role: Rep["role"];
+  onOut: () => void;
+  library: Shot[];
+  categories: HouseCategory[];
+  sections: HouseSection[];
+  orders: DeskOrder[];
+  reached: boolean | null;
+  onHold: (id: string, held: boolean) => void;
+}) {
+  const { width } = useWindowDimensions();
+  const [tab, setTab] = useState<DeskTab>("floor");
+  const [collectionId, setCollectionId] = useState<string | null>(null);
+  const [pieceId, setPieceId] = useState<string | null>(null);
+  const [personId, setPersonId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [showId, setShowId] = useState<string | null>(null);
+  const cardWidth = (width - 18 * 2 - 10) / 2;
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (pieceId) {
+        setPieceId(null);
+        return true;
+      }
+      if (collectionId) {
+        setCollectionId(null);
+        return true;
+      }
+      if (personId) {
+        setPersonId(null);
+        return true;
+      }
+      if (tab !== "floor") {
+        setTab("floor");
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [collectionId, personId, pieceId, tab]);
+
+  function go(next: DeskTab) {
+    setTab(next);
+    setCollectionId(null);
+    setPieceId(null);
+    setPersonId(null);
+    setQuery("");
+  }
+
+  function openCollection(id: string) {
+    setTab("collections");
+    setCollectionId(id);
+    setPieceId(null);
+    setPersonId(null);
+  }
+
+  const piece = library.find((item) => item.id === pieceId) ?? null;
+  const collection = categories.find((item) => item.id === collectionId) ?? null;
+  const member = sales.find((item) => item.id === personId) ?? deskLogins.find((item) => item.id === personId) ?? null;
+  const title = piece?.name ?? collection?.name ?? member?.name ?? DESK_TABS.find((item) => item.id === tab)?.label ?? "Floor";
+  const drilled = Boolean(piece || collection || member);
+  const booked = orders.reduce((sum, order) => sum + order.total, 0);
+  const today = orders.filter((order) => sameDay(order.at));
+  const todayBooked = today.reduce((sum, order) => sum + order.total, 0);
+  const needle = query.trim().toLowerCase();
+
+  function orderCard(order: DeskOrder) {
+    return (
+      <Pressable key={order.id} style={styles.deskOrder} onPress={() => go("orders")}>
+        <Text style={styles.lineName}>{order.buyer}</Text>
+        <Text style={styles.muted}>
+          {order.salesName}
+          {order.shop ? ` · ${order.shop}` : ""}
+          {order.place ? ` · ${order.place}` : ""}
+          {order.pin ? ` · Pin ${order.pin}` : ""}
+        </Text>
+        {order.lines && order.lines.length > 0 ? (
+          <Text style={styles.muted}>{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</Text>
+        ) : null}
+        <Text style={styles.salePrice}>{inr(order.total)}</Text>
+      </Pressable>
+    );
+  }
+
+  function clothGrid(items: Shot[]) {
+    return (
+      <View style={styles.deskGrid}>
+        {items.map((item) => (
+          <View key={item.id} style={{ width: cardWidth }}>
+            <Pressable onPress={() => setPieceId(item.id)}>
+              <Image source={item.source} style={styles.deskCover} resizeMode="cover" />
+              <Text style={styles.tileName} numberOfLines={1}>
+                {item.name}
+              </Text>
+              <Text style={styles.salePrice}>{inr(item.price)}</Text>
+            </Pressable>
+            <HoldSignal compact held={item.held} onHold={(held) => onHold(item.id, held)} />
+          </View>
+        ))}
+      </View>
+    );
+  }
+
+  let body: ReactNode = null;
+  if (piece) {
+    body = (
+      <View style={{ gap: 10 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+          {(piece.photos.length ? piece.photos : [piece.source]).map((photo, index) => (
+            <Image key={`${piece.id}-${index}`} source={photo} style={styles.deskHero} resizeMode="cover" />
+          ))}
+        </ScrollView>
+        <Text style={styles.profileName}>{piece.name}</Text>
+        <Text style={styles.salePrice}>{inr(piece.price)}</Text>
+        <Text style={styles.muted}>
+          {piece.collectionName} · {piece.fabric} · {piece.stock} in the house
+        </Text>
+        <Text style={styles.orderLede}>
+          {piece.held ? "Red. This cloth is on hold. Sales will not see it." : "Green. Sales can see this and sell it."}
+        </Text>
+        <HoldSignal held={piece.held} onHold={(held) => onHold(piece.id, held)} />
+        {role === "admin" ? <ClothActions sources={piece.photos.length ? piece.photos : [piece.source]} name={piece.name} index={0} /> : null}
+        <Pressable style={styles.menuRow} onPress={() => openCollection(piece.collectionId)}>
+          <Text style={styles.menuText}>Open {piece.collectionName}</Text>
+          <Text style={styles.menuGo}>Collection</Text>
+        </Pressable>
+      </View>
+    );
+  } else if (member) {
+    const mine = orders.filter((order) => order.salesId === member.id || order.salesName === member.name);
+    const take = mine.filter((order) => sameDay(order.at)).reduce((sum, order) => sum + order.total, 0);
+    body = (
+      <View style={{ gap: 10 }}>
+        <View style={styles.signCard}>
+          <Text style={styles.signLabel}>{"role" in member ? (member.role === "super" ? "Super admin" : "Admin") : "Sales"}</Text>
+          <Text style={styles.profileName}>{member.name}</Text>
+          <Text style={styles.muted}>
+            ID {member.id} · {member.area}
+          </Text>
+          <Text style={styles.orderLede}>
+            {inr(take)} today · {mine.length} {mine.length === 1 ? "order" : "orders"}
+          </Text>
+        </View>
+        {mine.length === 0 ? <Text style={styles.orderLede}>No order from this person yet.</Text> : mine.map(orderCard)}
+      </View>
+    );
+  } else if (tab === "floor") {
+    body = (
+      <View style={{ gap: 12 }}>
+        <Text style={styles.orderLede}>
+          {inr(todayBooked)} written today across {today.length} {today.length === 1 ? "order" : "orders"}. {inr(booked)} in the book.
+        </Text>
+        {reached === false ? (
+          <Text style={styles.formError}>This phone cannot reach the computer. Stay on the same Wi-Fi, with the website running.</Text>
+        ) : null}
+        <View style={styles.statRow}>
+          <Pressable style={styles.stat} onPress={() => go("collections")}>
+            <Text style={styles.statNum}>{library.length}</Text>
+            <Text style={styles.statLabel}>Cloth</Text>
+          </Pressable>
+          <Pressable style={styles.stat} onPress={() => go("collections")}>
+            <Text style={styles.statNum}>{categories.length}</Text>
+            <Text style={styles.statLabel}>Categories</Text>
+          </Pressable>
+          <Pressable style={styles.stat} onPress={() => go("orders")}>
+            <Text style={styles.statNum}>{orders.length}</Text>
+            <Text style={styles.statLabel}>Orders</Text>
+          </Pressable>
+        </View>
+        {(
+          [
+            ["showroom", "Showroom", `${library.length} cloth pieces sales can open`],
+            ["collections", "Collections", `${categories.length} categories, same as the website`],
+            ["orders", "Orders", orders.length === 0 ? "None from a sales phone yet" : `${orders.length} in the book`],
+            ["places", "Places", "Where each order was written"],
+            ["team", "Team", `${sales.length} on the road`],
+          ] as const
+        ).map(([id, label, copy]) => (
+          <Pressable key={id} style={styles.deskLink} onPress={() => go(id)}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.menuText}>{label}</Text>
+              <Text style={styles.muted}>{copy}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+          </Pressable>
+        ))}
+        <View style={styles.signCard}>
+          <Text style={styles.signLabel}>Home sections</Text>
+          {sections.map((section) => {
+            const countIn = library.filter((item) => item.collectionId === section.collectionId).length;
+            return (
+              <Pressable key={section.id} style={styles.menuRow} onPress={() => openCollection(section.collectionId)}>
+                <Text style={styles.menuText}>{section.title}</Text>
+                <Text style={styles.menuGo}>{countIn}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+        <DeskBars orders={orders} />
+      </View>
+    );
+  } else if (tab === "showroom") {
+    const shown = library.filter((item) => {
+      if (showId && item.collectionId !== showId) return false;
+      if (!needle) return true;
+      return `${item.name} ${item.fabric} ${item.collectionName}`.toLowerCase().includes(needle);
+    });
+    body = (
+      <View style={{ gap: 12 }}>
+        <Text style={styles.orderLede}>Green means sales can sell it. Red means hold. They will not see that cloth.</Text>
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search cloth"
+          placeholderTextColor="#b09a92"
+          style={styles.deskSearch}
+        />
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          <Pressable onPress={() => setShowId(null)} style={[styles.deskChip, !showId && styles.deskChipOn]}>
+            <Text style={[styles.deskChipText, !showId && styles.deskChipTextOn]}>All</Text>
+          </Pressable>
+          {categories.map((item) => (
+            <Pressable key={item.id} onPress={() => setShowId(item.id)} style={[styles.deskChip, showId === item.id && styles.deskChipOn]}>
+              <Text style={[styles.deskChipText, showId === item.id && styles.deskChipTextOn]}>{item.name}</Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+        {shown.length === 0 ? <Text style={styles.orderLede}>Nothing in this view.</Text> : clothGrid(shown)}
+      </View>
+    );
+  } else if (tab === "collections") {
+    if (collection) {
+      const mine = library.filter((item) => item.collectionId === collection.id);
+      body = (
+        <View style={{ gap: 12 }}>
+          <Text style={styles.orderLede}>
+            {mine.length} {mine.length === 1 ? "piece" : "pieces"} · {collection.kind === "saree" ? "Sarees" : "Dresses"}
+          </Text>
+          {mine.length === 0 ? <Text style={styles.orderLede}>No cloth in this category yet.</Text> : clothGrid(mine)}
+        </View>
+      );
+    } else {
+      body = (
+        <View style={{ gap: 14 }}>
+          <Text style={styles.orderLede}>Tap a category. The same list is on the website under Collections.</Text>
+          {(["saree", "dress"] as const).map((kind) => {
+            const rows = categories.filter((item) => item.kind === kind);
+            if (rows.length === 0) return null;
+            return (
+              <View key={kind} style={{ gap: 10 }}>
+                <Text style={styles.signLabel}>{kind === "saree" ? "Sarees" : "Dresses"}</Text>
+                {rows.map((item) => {
+                  const mine = library.filter((shot) => shot.collectionId === item.id);
+                  const cover = mine[0];
+                  return (
+                    <Pressable key={item.id} style={styles.deskLink} onPress={() => setCollectionId(item.id)}>
+                      {cover ? <Image source={cover.source} style={styles.deskMini} resizeMode="cover" /> : <View style={styles.deskMini} />}
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.menuText}>{item.name}</Text>
+                        <Text style={styles.muted}>
+                          {mine.length} pieces
+                          {mine.some((shot) => shot.held) ? ` · ${mine.filter((shot) => shot.held).length} on hold` : ""}
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            );
+          })}
+        </View>
+      );
+    }
+  } else if (tab === "orders") {
+    const shown = orders.filter((order) => {
+      if (!needle) return true;
+      const lines = (order.lines ?? []).map((line) => line.name).join(" ");
+      return `${order.buyer} ${order.salesName} ${order.shop ?? ""} ${order.place} ${order.pin} ${order.code ?? ""} ${lines}`
+        .toLowerCase()
+        .includes(needle);
+    });
+    body = (
+      <View style={{ gap: 10 }}>
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Shop, place, or sales person"
+          placeholderTextColor="#b09a92"
+          style={styles.deskSearch}
+        />
+        {shown.length === 0 ? (
+          <Text style={styles.orderLede}>Nothing in this view. Orders from a sales phone show up here.</Text>
+        ) : (
+          shown.map((order) => (
+            <View key={order.id} style={styles.deskOrder}>
+              <Text style={styles.lineName}>{order.code ? order.code : order.buyer}</Text>
+              <Text style={styles.muted}>{order.buyer}{order.shop ? ` · ${order.shop}` : ""}</Text>
+              <Text style={styles.muted}>
+                {order.salesName}
+                {order.place ? ` · ${order.place}` : ""}
+                {order.pin ? ` · Pin ${order.pin}` : ""}
+              </Text>
+              {order.address ? <Text style={styles.muted}>{order.address}</Text> : null}
+              {order.lines && order.lines.length > 0 ? (
+                <Text style={styles.muted}>{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</Text>
+              ) : null}
+              <Text style={styles.salePrice}>{inr(order.total)}</Text>
+              <Text style={styles.muted}>{writtenAt(new Date(order.at).getTime())}</Text>
+            </View>
+          ))
+        )}
+      </View>
+    );
+  } else if (tab === "places") {
+    const groups = new Map<string, DeskOrder[]>();
+    for (const order of orders) {
+      const key = order.place || "No place yet";
+      const list = groups.get(key) ?? [];
+      list.push(order);
+      groups.set(key, list);
+    }
+    const places = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
+    body = (
+      <View style={{ gap: 12 }}>
+        <Text style={styles.orderLede}>Every order keeps the place a sales person was standing when they wrote it.</Text>
+        {places.length === 0 ? <Text style={styles.orderLede}>No places yet. They appear with the first order.</Text> : null}
+        {places.map(([place, list]) => {
+          const sum = list.reduce((total, order) => total + order.total, 0);
+          return (
+            <View key={place} style={styles.signCard}>
+              <Text style={styles.menuText}>{place}</Text>
+              <Text style={styles.muted}>
+                {list.length} {list.length === 1 ? "order" : "orders"} · {inr(sum)}
+              </Text>
+              {list.map((order) => (
+                <Pressable key={order.id} style={styles.menuRow} onPress={() => go("orders")}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.menuText}>{order.shop || order.buyer}</Text>
+                    <Text style={styles.muted}>
+                      {order.buyer} · {order.salesName}
+                    </Text>
+                  </View>
+                  <Text style={styles.menuGo}>{inr(order.total)}</Text>
+                </Pressable>
+              ))}
+            </View>
+          );
+        })}
+      </View>
+    );
+  } else {
+    body = (
+      <View style={{ gap: 12 }}>
+        <Text style={styles.signLabel}>The road</Text>
+        {sales.map((person) => {
+          const mine = orders.filter((order) => order.salesId === person.id || order.salesName === person.name);
+          const take = mine.filter((order) => sameDay(order.at)).reduce((sum, order) => sum + order.total, 0);
+          return (
+            <Pressable key={person.id} style={styles.deskLink} onPress={() => setPersonId(person.id)}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.menuText}>{person.name}</Text>
+                <Text style={styles.muted}>
+                  ID {person.id} · {person.area}
+                </Text>
+                <Text style={styles.muted}>{inr(take)} today</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+            </Pressable>
+          );
+        })}
+        <Text style={styles.signLabel}>The desk</Text>
+        {deskLogins.map((person) => (
+          <Pressable key={person.id} style={styles.deskLink} onPress={() => setPersonId(person.id)}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.menuText}>{person.name}</Text>
+              <Text style={styles.muted}>
+                ID {person.id} · {person.role === "super" ? "Super admin" : "Admin"}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+          </Pressable>
+        ))}
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.store}>
+      <StatusBar style="dark" />
+      <View style={styles.navyBar}>
+        <View style={{ flex: 1 }}>
+          {drilled ? (
+            <Pressable
+              onPress={() => {
+                if (pieceId) setPieceId(null);
+                else if (collectionId) setCollectionId(null);
+                else setPersonId(null);
+              }}
+              style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+            >
+              <Ionicons name="chevron-back" size={22} color="#7a2430" />
+              <Text style={styles.wishTitle} numberOfLines={1}>
+                {title}
+              </Text>
+            </Pressable>
+          ) : (
+            <>
+              <Text style={styles.signKicker}>{role === "super" ? "Super admin" : "Admin"}</Text>
+              <Text style={styles.wishTitle}>{title}</Text>
+            </>
+          )}
+        </View>
+        <Pressable onPress={onOut} hitSlop={8}>
+          <Text style={styles.wishCount}>Out</Text>
+        </Pressable>
+      </View>
+      <ScrollView style={styles.fill} contentContainerStyle={styles.deskPad}>
+        {body}
+      </ScrollView>
+      <View style={styles.shopBar}>
+        {DESK_TABS.map((item) => {
+          const on = tab === item.id && !drilled;
+          return (
+            <Pressable key={item.id} style={styles.shopTab} onPress={() => go(item.id)}>
+              <Ionicons name={on ? item.icon.replace("-outline", "") as keyof typeof Ionicons.glyphMap : item.icon} size={20} color={on ? "#7a2430" : "#8d736c"} />
+              <Text style={[styles.deskTabText, on && styles.tabOn]} numberOfLines={1}>
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
@@ -1504,29 +2172,31 @@ function ClothCard({
   item,
   tile,
   saved,
-  inCart,
+  qty,
   onOpen,
   onWish,
   onAdd,
+  onLess,
 }: {
   item: Shot;
   tile: number;
   saved: boolean;
-  inCart: boolean;
+  qty: number;
   onOpen: () => void;
   onWish: () => void;
   onAdd: () => void;
+  onLess: () => void;
 }) {
   const off = item.mrp > item.price ? Math.round((1 - item.price / item.mrp) * 100) : 0;
-  const photoHeight = Math.round(tile * 1.22);
+  const photoHeight = Math.round(tile * 1.18);
   return (
-    <View style={{ width: tile }}>
+    <View style={[styles.dealCard, { width: tile }]}>
       <Pressable onPress={onOpen}>
-        <View style={[styles.tile, { width: tile, height: photoHeight }]}>
+        <View style={[styles.tile, { height: photoHeight }]}>
           <Image
             source={item.source}
             resizeMode={item.id.startsWith("u") ? "contain" : "cover"}
-            style={{ width: tile, height: photoHeight }}
+            style={StyleSheet.absoluteFill}
           />
         </View>
         <Text style={styles.tileName} numberOfLines={2}>
@@ -1535,15 +2205,27 @@ function ClothCard({
         <Text style={styles.cardPrices} numberOfLines={1}>
           <Text style={styles.salePrice}>{inr(item.price)}</Text>
           {off > 0 ? <Text style={styles.mrpPrice}> {inr(item.mrp)}</Text> : null}
-          {off > 0 ? <Text style={styles.offInline}> -{off}%</Text> : null}
+          {off > 0 ? <Text style={styles.offInline}>  {off}% off</Text> : null}
         </Text>
       </Pressable>
       <Pressable style={styles.tileHeart} onPress={onWish}>
-        <Text style={[styles.tileHeartMark, saved && styles.heartOn]}>{saved ? "♥" : "♡"}</Text>
+        <Ionicons name={saved ? "heart" : "heart-outline"} size={16} color={saved ? "#7a2430" : "#3c2a26"} />
       </Pressable>
-      <Pressable style={styles.addBtn} onPress={onAdd}>
-        <Text style={styles.addBtnText}>{inCart ? "Added" : "Add To Cart"}</Text>
-      </Pressable>
+      {qty > 0 ? (
+        <View style={styles.qtyRow}>
+          <Pressable style={styles.qtyHit} onPress={onLess} hitSlop={6}>
+            <Ionicons name="remove" size={18} color="#fff" />
+          </Pressable>
+          <Text style={styles.qtyNum}>{qty}</Text>
+          <Pressable style={styles.qtyHit} onPress={onAdd} hitSlop={6}>
+            <Ionicons name="add" size={20} color="#fff" />
+          </Pressable>
+        </View>
+      ) : (
+        <Pressable style={styles.addBtn} onPress={onAdd}>
+          <Text style={styles.addBtnText}>Add to cart</Text>
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -1577,24 +2259,38 @@ function Field({
 }
 
 const styles = StyleSheet.create({
-  sign: { flex: 1, backgroundColor: "#2a0c12", paddingTop: 64 },
-  signKicker: { color: "#e6d3ae", letterSpacing: 3, textTransform: "uppercase", fontSize: 11, paddingHorizontal: 22 },
-  signHero: { fontFamily: serif, color: "#f7f1e7", fontSize: 72, paddingHorizontal: 22, marginTop: 6 },
-  signCopy: { color: "rgba(247,241,231,0.78)", fontSize: 16, lineHeight: 22, paddingHorizontal: 22, marginBottom: 18, maxWidth: 360 },
-  signForm: { paddingHorizontal: 22, gap: 8 },
-  signLabel: { color: "#e6d3ae", letterSpacing: 1.4, textTransform: "uppercase", fontSize: 11, marginTop: 8 },
-  signInput: {
-    backgroundColor: "rgba(247,241,231,0.08)",
+  sign: { flex: 1, backgroundColor: "#f6f1eb" },
+  signScroll: { paddingTop: 72, paddingHorizontal: 22, paddingBottom: 40 },
+  signKicker: { color: "#7a2430", letterSpacing: 2.4, textTransform: "uppercase", fontSize: 12 },
+  signHero: { fontFamily: serif, fontStyle: "italic", color: "#7a2430", fontSize: 64, marginTop: 4 },
+  signCopy: { color: "#6d6258", fontSize: 16, lineHeight: 23, marginTop: 8, marginBottom: 22, maxWidth: 360 },
+  signCard: {
+    backgroundColor: "#fff",
+    borderRadius: 22,
+    padding: 18,
+    gap: 6,
+    shadowColor: "#3c1018",
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
+  },
+  signLabel: { color: "#7a2430", letterSpacing: 1.2, textTransform: "uppercase", fontSize: 11, marginTop: 8 },
+  signField: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#f6f1eb",
     borderRadius: 14,
     paddingHorizontal: 14,
-    paddingVertical: 14,
-    color: "#f7f1e7",
-    fontSize: 18,
   },
-  signButton: { marginTop: 14, backgroundColor: "#f7f1e7", borderRadius: 999, paddingVertical: 14, alignItems: "center" },
-  signButtonText: { color: "#2a0c12", fontSize: 16 },
-  signError: { color: "#f0c2b0", marginTop: 6 },
-  signHint: { color: "rgba(247,241,231,0.55)", marginTop: 12 },
+  signInput: { flex: 1, paddingVertical: 14, color: "#3c2a26", fontSize: 17 },
+  signButton: { marginTop: 16, backgroundColor: "#7a2430", borderRadius: 14, paddingVertical: 15, alignItems: "center" },
+  signButtonText: { color: "#fff", fontSize: 16, fontWeight: "700" },
+  signError: { color: "#7a2430", marginTop: 6 },
+  signHint: { color: "#8d736c", marginTop: 22, marginBottom: 10, letterSpacing: 0.4 },
+  signChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  signChip: { backgroundColor: "#fff", color: "#5c463f", borderRadius: 999, overflow: "hidden", paddingHorizontal: 12, paddingVertical: 8, fontSize: 13 },
   signList: { paddingBottom: 40 },
   signRow: {
     marginHorizontal: 16,
@@ -1633,14 +2329,14 @@ const styles = StyleSheet.create({
   whoName: { fontFamily: serif, fontSize: 18, color: "#1b1612" },
   profileHero: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 10 },
   profileCopy: { flex: 1 },
-  avatarLg: { width: 64, height: 64, borderRadius: 32, backgroundColor: "#2a0c12", alignItems: "center", justifyContent: "center" },
-  avatarLgText: { color: "#f7f1e7", fontFamily: serif, fontSize: 28 },
-  profileName: { fontFamily: serif, fontSize: 28, color: "#1b1612" },
-  statRow: { flexDirection: "row", gap: 8, marginTop: 18 },
-  stat: { flex: 1, backgroundColor: "#fffaf3", borderRadius: 16, paddingVertical: 12, paddingHorizontal: 10 },
-  statNum: { fontFamily: serif, fontSize: 26, color: "#1b1612" },
+  avatarLg: { width: 64, height: 64, borderRadius: 32, backgroundColor: "#7a2430", alignItems: "center", justifyContent: "center" },
+  avatarLgText: { color: "#fff", fontFamily: serif, fontSize: 28 },
+  profileName: { fontFamily: serif, fontSize: 28, color: "#7a2430" },
+  statRow: { flexDirection: "row", gap: 8 },
+  stat: { flex: 1, backgroundColor: "#fff", borderRadius: 16, paddingVertical: 12, paddingHorizontal: 10 },
+  statNum: { fontFamily: serif, fontSize: 26, color: "#7a2430" },
   statLabel: { color: "#6d6258", fontSize: 12, marginTop: 2 },
-  menuCard: { marginTop: 16, backgroundColor: "#fffaf3", borderRadius: 18, overflow: "hidden" },
+  menuCard: { backgroundColor: "#fff", borderRadius: 18, overflow: "hidden" },
   menuRow: {
     paddingHorizontal: 16,
     paddingVertical: 16,
@@ -1663,6 +2359,72 @@ const styles = StyleSheet.create({
   chartFill: { height: "100%", borderRadius: 7, backgroundColor: "#7a2430" },
   chartValue: { width: 78, textAlign: "right", fontSize: 13, color: "#6d6258" },
   deskPhoto: { width: "100%", height: 280, borderRadius: 12, marginBottom: 8, backgroundColor: "#f3eee4" },
+  deskThumb: { width: 132, height: 168, borderRadius: 14, backgroundColor: "#efe4da" },
+  deskOrder: { backgroundColor: "#fff", borderRadius: 16, padding: 14, gap: 4 },
+  deskPad: { padding: 18, paddingBottom: 120, gap: 12 },
+  deskLink: {
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    padding: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  deskGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  deskCover: { width: "100%", height: 180, borderRadius: 14, backgroundColor: "#efe4da" },
+  deskHero: { width: 260, height: 340, borderRadius: 16, backgroundColor: "#efe4da" },
+  deskMini: { width: 56, height: 72, borderRadius: 10, backgroundColor: "#efe4da" },
+  deskSearch: {
+    backgroundColor: "#fff",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 16,
+    color: "#3c2a26",
+  },
+  deskChip: { backgroundColor: "#fff", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  deskChipOn: { backgroundColor: "#7a2430" },
+  deskChipText: { color: "#5c463f", fontSize: 13 },
+  deskChipTextOn: { color: "#fff" },
+  deskTabText: { fontSize: 9, color: "#8d736c" },
+  actionCard: {
+    marginTop: 14,
+    backgroundColor: "#fff",
+    borderRadius: 18,
+    paddingVertical: 14,
+    paddingHorizontal: 8,
+    shadowColor: "#3c1018",
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  actionBusy: { opacity: 0.6 },
+  actionKicker: {
+    textAlign: "center",
+    color: "#a68456",
+    letterSpacing: 1.4,
+    textTransform: "uppercase",
+    fontSize: 11,
+    marginBottom: 12,
+  },
+  actionRow: { flexDirection: "row", alignItems: "center" },
+  actionItem: { flex: 1, alignItems: "center", gap: 4 },
+  actionSplit: { width: 1, alignSelf: "stretch", backgroundColor: "#efe6da" },
+  actionIcon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", marginBottom: 2 },
+  actionWhats: { backgroundColor: "#1f7a4d" },
+  actionSave: { backgroundColor: "#f8efe8" },
+  actionLabel: { color: "#3c2a26", fontSize: 15, fontWeight: "700" },
+  actionLabelOn: { color: "#1f7a4d" },
+  actionLabelHold: { color: "#9c2b2b" },
+  actionHint: { color: "#8d736c", fontSize: 12 },
+  actionNote: { textAlign: "center", color: "#7a2430", fontSize: 13, marginTop: 10 },
+  signalMini: { flexDirection: "row", gap: 6, marginTop: 8 },
+  signalMiniBtn: { flex: 1, borderRadius: 999, paddingVertical: 6, alignItems: "center", backgroundColor: "#f6f1eb" },
+  signalMiniText: { color: "#6d6258", fontSize: 12, fontWeight: "700" },
+  signalGreen: { backgroundColor: "#1f7a4d" },
+  signalRed: { backgroundColor: "#9c2b2b" },
+  signalIdle: { backgroundColor: "#f6f1eb" },
   histShop: { fontFamily: serif, fontSize: 22, color: "#1b1612" },
   histMeta: { color: "#6d6258" },
   histTotal: { fontFamily: serif, fontSize: 22, color: "#1b1612", marginTop: 6 },
@@ -1704,34 +2466,53 @@ const styles = StyleSheet.create({
   kindWord: { fontFamily: serif, fontSize: 22, color: "#8a7b70" },
   kindLive: { color: "#1b1612" },
   kindDot: { color: "#c4b39a", fontSize: 22 },
-  store: { flex: 1, backgroundColor: "#ffffff" },
+  store: { flex: 1, backgroundColor: "#f6f1eb" },
   navyBar: {
-    paddingTop: 50,
-    paddingHorizontal: 16,
-    paddingBottom: 14,
-    backgroundColor: "#7a2430",
+    paddingTop: 52,
+    paddingHorizontal: 18,
+    paddingBottom: 8,
+    backgroundColor: "#f6f1eb",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  navyIcons: { flexDirection: "row", alignItems: "center", gap: 16 },
-  navyIcon: { color: "#ffffff", fontSize: 16, fontWeight: "700" },
-  shopMark: { fontFamily: serif, fontSize: 30, color: "#ffffff", fontStyle: "italic" },
-  wishTitle: { fontFamily: serif, fontSize: 26, color: "#ffffff" },
+  navyIcons: { flexDirection: "row", alignItems: "center", gap: 8 },
+  navyIcon: { color: "#7a2430", fontSize: 16, fontWeight: "700" },
+  iconBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+  badge: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: "#7a2430",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  badgeText: { color: "#fff", fontSize: 10, fontWeight: "700" },
+  shopMark: { fontFamily: serif, fontSize: 34, color: "#7a2430", fontStyle: "italic" },
+  wishTitle: { fontFamily: serif, fontSize: 26, color: "#7a2430" },
+  wishCount: { color: "#7a2430", fontSize: 16, fontWeight: "700", width: 38, textAlign: "center" },
   wishEmpty: { paddingHorizontal: 28, paddingTop: 48, alignItems: "center", gap: 10 },
   wishEmptyTitle: { fontFamily: serif, fontSize: 28, color: "#7a2430", textAlign: "center" },
   wishEmptyCopy: { color: "#6d6258", fontSize: 15, lineHeight: 22, textAlign: "center" },
   wishGo: { paddingHorizontal: 22, marginTop: 8 },
-  searchWrap: { backgroundColor: "#ffffff", paddingHorizontal: 12, paddingTop: 12 },
+  searchWrap: { backgroundColor: "#f6f1eb", paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4 },
   searchBox: {
-    height: 44,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#eadfd6",
-    backgroundColor: "#ffffff",
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: "#fff",
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
+    gap: 8,
+    shadowColor: "#3c1018",
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
   searchGlyph: { fontSize: 16, color: "#7a2430", marginRight: 6 },
   searchInput: { flex: 1, fontSize: 14, color: "#3c2a26", paddingVertical: 0 },
@@ -1749,30 +2530,32 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   shopProfileText: { fontSize: 14, fontWeight: "700", color: "#111111" },
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 28, marginBottom: 14, paddingHorizontal: 18 },
+  titleRule: { flex: 1, height: 1, backgroundColor: "#e4d5cc" },
   blockTitle: {
-    marginTop: 26,
-    marginBottom: 14,
     textAlign: "center",
     color: "#7a2430",
     fontFamily: serif,
     fontSize: 22,
-    letterSpacing: 1.4,
   },
-  kindRow: { flexDirection: "row", gap: 12, paddingHorizontal: 16, marginTop: 16 },
+  kindRow: { flexDirection: "row", gap: 12, paddingHorizontal: 18, marginTop: 18 },
   kindCard: { flex: 1 },
-  kindPhoto: { height: 128, borderRadius: 16, overflow: "hidden", backgroundColor: "#f6efe8" },
-  kindLabel: { marginTop: 8, textAlign: "center", fontSize: 12, fontWeight: "700", letterSpacing: 1.6, color: "#7a2430" },
-  banner: { marginHorizontal: 16, height: 214, borderRadius: 18, overflow: "hidden", backgroundColor: "#4a1c18" },
+  kindPhoto: { height: 168, borderRadius: 18, overflow: "hidden", backgroundColor: "#efe4da" },
+  kindShade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 56, backgroundColor: "rgba(60,16,24,0.45)" },
+  kindLabel: { position: "absolute", left: 10, right: 10, bottom: 12, textAlign: "center", fontSize: 13, fontWeight: "700", letterSpacing: 1.8, color: "#fff" },
+  banner: { marginHorizontal: 18, height: 236, borderRadius: 22, overflow: "hidden", backgroundColor: "#4a1c18" },
+  bannerScrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 110, backgroundColor: "rgba(40,12,16,0.38)" },
+  bannerCopy: { position: "absolute", left: 16, right: 16, bottom: 16 },
+  bannerTitle: { color: "#fff", fontFamily: serif, fontSize: 28 },
   shopNowPill: {
-    position: "absolute",
-    right: 14,
-    bottom: 14,
-    backgroundColor: "#7a2430",
+    marginTop: 8,
+    alignSelf: "flex-start",
+    backgroundColor: "#fff",
     borderRadius: 20,
     paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 7,
   },
-  shopNowText: { color: "#ffffff", fontSize: 12, fontWeight: "700", letterSpacing: 0.6 },
+  shopNowText: { color: "#7a2430", fontSize: 13, fontWeight: "700" },
   dealRail: { paddingHorizontal: 16, gap: 12, paddingTop: 14 },
   mosaic: { flexDirection: "row", gap: 10, paddingHorizontal: 16, height: 292 },
   mosaicBig: { flex: 1.15, borderRadius: 16, overflow: "hidden", backgroundColor: "#f6efe8" },
@@ -1791,47 +2574,61 @@ const styles = StyleSheet.create({
   },
   quad: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingHorizontal: 16 },
   quadTile: { borderRadius: 16, overflow: "hidden", backgroundColor: "#f6efe8" },
-  quadLabel: {
+  quadChip: {
     position: "absolute",
-    left: 8,
-    right: 8,
+    left: 10,
+    right: 10,
     bottom: 10,
-    color: "#ffffff",
-    fontFamily: serif,
-    fontSize: 16,
-    textAlign: "center",
-    textShadowColor: "rgba(0,0,0,0.5)",
-    textShadowRadius: 4,
+    backgroundColor: "rgba(255,255,255,0.92)",
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
   },
-  viewAll: { marginHorizontal: 16, marginTop: 16, backgroundColor: "#f6efe8", borderRadius: 12, paddingVertical: 13, alignItems: "center" },
+  quadLabel: { color: "#3c2a26", fontFamily: serif, fontSize: 14, textAlign: "center" },
+  viewAll: { marginHorizontal: 18, marginTop: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
   viewAllText: { color: "#7a2430", fontSize: 15, fontWeight: "700" },
   tabOn: { color: "#7a2430" },
   shopBar: {
     position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: "#ffffff",
-    borderTopWidth: 1,
-    borderTopColor: "#eadfd6",
+    left: 12,
+    right: 12,
+    bottom: 12,
+    backgroundColor: "#fff",
+    borderRadius: 22,
     flexDirection: "row",
-    paddingTop: 8,
-    paddingBottom: 18,
+    paddingTop: 10,
+    paddingBottom: 10,
+    shadowColor: "#3c1018",
+    shadowOpacity: 0.12,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
   },
   shopTab: { flex: 1, alignItems: "center", gap: 2 },
   shopTabMark: { fontSize: 15, fontWeight: "700", color: "#5c463f" },
   shopTabText: { fontSize: 11, color: "#8d736c" },
   sectionRail: { paddingHorizontal: 12, gap: 10, paddingTop: 10 },
-  albums: { paddingHorizontal: 16, gap: 12, paddingTop: 8, paddingBottom: 4 },
+  railLabel: { marginTop: 22, marginBottom: 4, paddingHorizontal: 18, color: "#7a2430", fontFamily: serif, fontSize: 22 },
+  albums: { paddingHorizontal: 18, gap: 14, paddingTop: 8, paddingBottom: 4 },
   album: { width: 62, height: 62, borderRadius: 31, overflow: "hidden", backgroundColor: "#f4f4f4", borderWidth: 1, borderColor: "#eeeeee" },
   albumPhoto: { width: "100%", height: "100%" },
   albumOn: { borderWidth: 2, borderColor: "#111111" },
   albumName: { width: 62, marginTop: 6, fontSize: 11, lineHeight: 14, textAlign: "center", color: "#222222" },
   emptyAlbum: { color: "#6d6258", paddingHorizontal: 20, paddingTop: 28, fontSize: 15 },
   albumNameOn: { color: "#1b1612" },
-  grid: { paddingBottom: 96, backgroundColor: "#ffffff" },
-  gridRow: { gap: 10, paddingHorizontal: 12, marginTop: 12 },
-  tile: { borderRadius: 14, overflow: "hidden", backgroundColor: "#f6efe8" },
+  grid: { paddingBottom: 110, backgroundColor: "#f6f1eb" },
+  gridRow: { gap: 12, paddingHorizontal: 16, marginTop: 12 },
+  dealCard: {
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    padding: 8,
+    shadowColor: "#3c1018",
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
+  },
+  tile: { borderRadius: 12, overflow: "hidden", backgroundColor: "#efe4da" },
   offBadge: {
     position: "absolute",
     top: 8,
@@ -1847,6 +2644,18 @@ const styles = StyleSheet.create({
   mrpPrice: { color: "#a89890", fontSize: 11, textDecorationLine: "line-through" },
   offInline: { color: "#7a2430", fontSize: 12, fontWeight: "800" },
   addBtn: { marginTop: 8, backgroundColor: "#7a2430", borderRadius: 8, paddingVertical: 9, alignItems: "center" },
+  qtyRow: {
+    marginTop: 8,
+    backgroundColor: "#7a2430",
+    borderRadius: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 4,
+  },
+  qtyHit: { width: 34, height: 32, alignItems: "center", justifyContent: "center" },
+  qtyNum: { color: "#fff", fontSize: 15, fontWeight: "700" },
+  qtyBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16 },
   addBtnText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
   tileHeart: {
     position: "absolute",
@@ -1881,7 +2690,7 @@ const styles = StyleSheet.create({
   dockKicker: { color: "#e6d3ae", fontSize: 12 },
   dockTotal: { color: "#f7f1e7", fontFamily: serif, fontSize: 26 },
   dockGo: { color: "#f7f1e7", fontSize: 15 },
-  product: { flex: 1, backgroundColor: "#fff" },
+  product: { flex: 1, backgroundColor: "#f6f1eb" },
   productTop: {
     paddingTop: 48,
     paddingHorizontal: 16,
@@ -1893,8 +2702,8 @@ const styles = StyleSheet.create({
   heartHit: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: "#fffaf3", borderWidth: 2, borderColor: "#f7f1e7" },
   heartFloat: { position: "absolute", top: 50, right: 14, zIndex: 6 },
   heartMark: { fontSize: 22, color: "#1b1612" },
-  stage: { backgroundColor: "#fff" },
-  productScroll: { flex: 1, backgroundColor: "#fff" },
+  stage: { backgroundColor: "#efe4da" },
+  productScroll: { flex: 1, backgroundColor: "#f6f1eb" },
   photoPill: {
     position: "absolute",
     right: 12,
@@ -1911,7 +2720,7 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 4,
     gap: 6,
-    backgroundColor: "#fff",
+    backgroundColor: "#f6f1eb",
   },
   viewMore: {
     position: "absolute",
@@ -1928,10 +2737,13 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 12,
     bottom: 12,
-    backgroundColor: "rgba(27,22,18,0.72)",
+    backgroundColor: "rgba(60,16,24,0.72)",
     borderRadius: 999,
     paddingHorizontal: 12,
     paddingVertical: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
   },
   zoomChipText: { color: "#f7f1e7", fontSize: 13 },
   zoomPage: {
@@ -1953,41 +2765,44 @@ const styles = StyleSheet.create({
   zoomCount: { color: "#1b1612", fontSize: 15 },
   zoomHint: { textAlign: "center", color: "#6d6258", marginTop: 8 },
   thumbPhoto: { borderRadius: 8, backgroundColor: "#f3eee4", borderWidth: 1, borderColor: "#e7dfd0" },
-  thumbOn: { borderWidth: 2, borderColor: "#1b1612" },
-  productBody: { paddingBottom: 28, backgroundColor: "#fff" },
-  productCopy: { paddingHorizontal: 16, paddingTop: 14, gap: 6 },
-  viewerName: { fontFamily: serif, fontSize: 28, color: "#1b1612" },
+  thumbOn: { borderWidth: 2, borderColor: "#7a2430" },
+  productBody: { paddingBottom: 28, backgroundColor: "#f6f1eb" },
+  productCopy: { paddingHorizontal: 18, paddingTop: 16, gap: 6 },
+  viewerName: { fontFamily: serif, fontSize: 32, color: "#3c2a26" },
   priceRow: { flexDirection: "row", alignItems: "baseline", gap: 8, marginTop: 4 },
-  viewerPrice: { fontFamily: serif, fontSize: 26, color: "#1b1612" },
-  mrp: { color: "#8a7b70", textDecorationLine: "line-through", fontSize: 14 },
+  viewerPrice: { fontFamily: serif, fontSize: 28, color: "#7a2430" },
+  mrp: { color: "#a89890", textDecorationLine: "line-through", fontSize: 15 },
   offTag: { color: "#7a2430", fontSize: 15, fontWeight: "700" },
-  stockLine: { color: "#388e3c", marginTop: 2 },
-  moreLabel: { marginTop: 18, color: "#1b1612", fontSize: 16 },
+  factRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
+  fact: { backgroundColor: "#fff", color: "#5c463f", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: "hidden", fontSize: 13 },
+  stockLine: { color: "#7a2430", marginTop: 2 },
+  moreLabel: { marginTop: 22, marginBottom: 4, color: "#7a2430", fontFamily: serif, fontSize: 22 },
   moreGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 10 },
   buyBar: {
     flexDirection: "row",
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 8,
-    borderTopWidth: 1,
-    borderTopColor: "#eee6da",
-    backgroundColor: "#fff",
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 14,
+    backgroundColor: "#f6f1eb",
   },
   wishBtn: {
     flex: 1,
     borderWidth: 1,
-    borderColor: "#e0d5c4",
-    borderRadius: 4,
+    borderColor: "#eadfd6",
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 12,
+    paddingVertical: 14,
+    flexDirection: "row",
+    gap: 6,
+    backgroundColor: "#fff",
   },
   wishBtnOn: { borderColor: "#7a2430", backgroundColor: "#f8efe8" },
-  wishBtnText: { color: "#1b1612", fontSize: 14 },
+  wishBtnText: { color: "#3c2a26", fontSize: 14, fontWeight: "600" },
   wishBtnTextOn: { color: "#7a2430" },
-  cartBtn: { flex: 1.4, backgroundColor: "#7a2430", borderRadius: 4, alignItems: "center", justifyContent: "center", paddingVertical: 12 },
-  cartBtnText: { color: "#f7f1e7", fontSize: 15 },
+  cartBtn: { flex: 1.5, backgroundColor: "#7a2430", borderRadius: 14, alignItems: "center", justifyContent: "center", paddingVertical: 14 },
+  cartBtnText: { color: "#fff", fontSize: 15, fontWeight: "700" },
   orderLink: { paddingBottom: 12, alignItems: "center", backgroundColor: "#fff" },
   orderLinkText: { color: "#7a2430", fontSize: 14 },
   shopRow: { gap: 8, paddingVertical: 8 },
@@ -2001,6 +2816,7 @@ const styles = StyleSheet.create({
   fetchBtn: { marginTop: 12, borderWidth: 1, borderColor: "#7a2430", borderRadius: 999, paddingVertical: 12, alignItems: "center" },
   fetchBtnText: { color: "#7a2430", fontSize: 15 },
   locNote: { color: "#6d6258", marginTop: 8 },
+  orderPad: { paddingHorizontal: 18, paddingBottom: 36, gap: 12 },
   orderLede: { color: "#6d6258", fontSize: 15, lineHeight: 21, marginBottom: 4 },
   formError: { color: "#7a2430", marginTop: 8 },
   line: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },

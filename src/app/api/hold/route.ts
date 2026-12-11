@@ -1,0 +1,30 @@
+import { NextResponse } from "next/server";
+import { setPieceHold } from "@/lib/catalog-disk";
+
+export const dynamic = "force-dynamic";
+
+const headers = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST,OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  "Cache-Control": "no-store",
+};
+
+export function OPTIONS() {
+  return new NextResponse(null, { headers });
+}
+
+export async function POST(request: Request) {
+  const body = (await request.json()) as { id?: string; held?: boolean };
+  const id = body.id?.trim() ?? "";
+  if (!id) {
+    return NextResponse.json({ error: "Name the cloth." }, { status: 400, headers });
+  }
+  try {
+    await setPieceHold(id, Boolean(body.held));
+    return NextResponse.json({ id, held: Boolean(body.held) }, { headers });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not save the signal.";
+    return NextResponse.json({ error: message }, { status: 503, headers });
+  }
+}

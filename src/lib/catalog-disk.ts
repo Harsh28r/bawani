@@ -3,7 +3,7 @@ import path from "path";
 import { houseDb } from "./mongo";
 import { seedPieces, type SeedPiece } from "./photo-seed";
 
-type Disk = { added: SeedPiece[]; photos: Record<string, string | string[]> };
+type Disk = { added: SeedPiece[]; photos: Record<string, string | string[]>; held: string[] };
 type CatalogDoc = Disk & { _id: string };
 
 const storePath = path.join(process.cwd(), "data", "catalog-uploads.json");
@@ -14,9 +14,10 @@ function fileStore(): Disk {
     return {
       added: Array.isArray(parsed.added) ? parsed.added : [],
       photos: parsed.photos && typeof parsed.photos === "object" ? parsed.photos : {},
+      held: [],
     };
   } catch {
-    return { added: [], photos: {} };
+    return { added: [], photos: {}, held: [] };
   }
 }
 
@@ -39,6 +40,7 @@ async function readStore(): Promise<Disk> {
   return {
     added: Array.isArray(doc?.added) ? doc.added : [],
     photos: doc?.photos && typeof doc.photos === "object" ? doc.photos : {},
+    held: Array.isArray(doc?.held) ? doc.held.filter((id) => typeof id === "string" && id) : [],
   };
 }
 
@@ -70,7 +72,18 @@ export async function readCatalog() {
     const photos = asList(store.photos[piece.id], piece.photos?.length ? piece.photos : [piece.photo]);
     return { ...piece, photos, photo: photos[0] ?? piece.photo };
   };
-  return [...store.added.map(apply), ...seedPieces.map(apply)];
+  const held = new Set(store.held);
+  return [...store.added.map(apply), ...seedPieces.map(apply)].map((piece) => ({ ...piece, held: held.has(piece.id) }));
+}
+
+export async function setPieceHold(id: string, held: boolean) {
+  await readStore();
+  const catalog = await catalogCollection();
+  const doc = await catalog.findOne({ _id: "store" });
+  const current = Array.isArray(doc?.held) ? doc.held.filter((item) => typeof item === "string" && item) : [];
+  const next = held ? [...new Set([...current, id])] : current.filter((item) => item !== id);
+  await catalog.updateOne({ _id: "store" }, { $set: { held: next } });
+  return next;
 }
 
 export async function saveCatalogPhoto(input: {
