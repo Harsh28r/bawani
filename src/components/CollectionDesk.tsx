@@ -1,0 +1,297 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Fabric, PRESETS } from "@/components/Fabric";
+import { PhotoDrop } from "@/components/PhotoDrop";
+import { PresetRow } from "@/components/PresetRow";
+import { inr } from "@/lib/format";
+import { readPhotoFiles } from "@/lib/image";
+import { publishCatalogPhotos, publishCategory } from "@/lib/publish-photo";
+import { useHouse } from "@/lib/store";
+
+export function CollectionDesk({ id }: { id: string }) {
+  const { collections, products, addProduct, setProductPhotos, session } = useHouse();
+  const collection = collections.find((item) => item.id === id);
+  const pieces = products.filter((product) => product.collectionId === id);
+  const [name, setName] = useState("");
+  const [fabric, setFabric] = useState("");
+  const [sku, setSku] = useState("");
+  const [price, setPrice] = useState("");
+  const [mrp, setMrp] = useState("");
+  const [stock, setStock] = useState("6");
+  const [preset, setPreset] = useState("same");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const canUpload = session?.role === "super" || session?.role === "admin";
+
+  const choices = useMemo(() => {
+    if (!collection) return PRESETS;
+    return [
+      {
+        id: "same",
+        label: "Same cloth",
+        pattern: collection.pattern,
+        ground: collection.ground,
+        ink: collection.ink,
+        accent: collection.accent,
+      },
+      ...PRESETS,
+    ];
+  }, [collection]);
+
+  if (!collection) {
+    return (
+      <div className="page-head">
+        <h1>This collection is not in the house.</h1>
+      </div>
+    );
+  }
+
+  async function onPhotos(files: FileList | undefined) {
+    if (!files?.length) return;
+    try {
+      const next = await readPhotoFiles(files);
+      setPhotos((current) => [...current, ...next]);
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not read this photo.");
+    }
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    if (photos.length === 0) {
+      setError("Add at least one photo. A dress can have several.");
+      return;
+    }
+    const cloth = choices.find((item) => item.id === preset) ?? choices[0];
+    const priceNumber = Number(price);
+    if (!name.trim()) {
+      setError("Name the piece.");
+      return;
+    }
+    if (priceNumber <= 0) {
+      setError("Set a wholesale price.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await publishCategory({
+        id: collection!.id,
+        name: collection!.name,
+        kind: collection!.kind,
+        note: collection!.note,
+        story: collection!.story,
+        pattern: collection!.pattern,
+        ground: collection!.ground,
+        ink: collection!.ink,
+        accent: collection!.accent,
+        by: collection!.by,
+      });
+      const saved = await publishCatalogPhotos({
+        collectionId: collection!.id,
+        collectionName: collection!.name,
+        kind: collection!.kind,
+        name,
+        fabric: fabric || cloth.label,
+        price: priceNumber,
+        mrp: Number(mrp || price),
+        stock: Number(stock || 0),
+        photos,
+      });
+      const message = addProduct({
+        id: saved.id,
+        collectionId: collection!.id,
+        name,
+        fabric: fabric || cloth.label,
+        sku,
+        price: priceNumber,
+        mrp: Number(mrp || price),
+        stock: Number(stock || 0),
+        pattern: cloth.pattern,
+        ground: cloth.ground,
+        ink: cloth.ink,
+        accent: cloth.accent,
+        photo: saved.photos[0],
+        photos: saved.photos,
+      });
+      if (message) {
+        setError(message);
+        return;
+      }
+      setName("");
+      setFabric("");
+      setSku("");
+      setPrice("");
+      setMrp("");
+      setStock("6");
+      setPhotos([]);
+      setError(null);
+      setOpen(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save the photo.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function addMore(productId: string, files: FileList | undefined) {
+    if (!files?.length) return;
+    const product = pieces.find((item) => item.id === productId);
+    if (!product) return;
+    setSaving(true);
+    try {
+      await publishCategory({
+        id: collection!.id,
+        name: collection!.name,
+        kind: collection!.kind,
+        note: collection!.note,
+        story: collection!.story,
+        pattern: collection!.pattern,
+        ground: collection!.ground,
+        ink: collection!.ink,
+        accent: collection!.accent,
+        by: collection!.by,
+      });
+      const next = await readPhotoFiles(files);
+      const saved = await publishCatalogPhotos({
+        id: product.id,
+        collectionId: collection!.id,
+        collectionName: collection!.name,
+        kind: collection!.kind,
+        name: product.name,
+        fabric: product.fabric,
+        price: product.price,
+        mrp: product.mrp,
+        stock: product.stock,
+        photos: next,
+        append: true,
+      });
+      setProductPhotos(product.id, saved.photos);
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not add the photos.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div>
+      <header className="page-head split-head">
+        <div>
+          <p className="eyebrow">
+            {collection.kind === "saree" ? "Sarees" : "Dresses"} · uploaded by {collection.by}
+          </p>
+          <h1>{collection.name}</h1>
+          <p className="lede">{collection.story}</p>
+        </div>
+        {canUpload ? (
+          <button type="button" className="btn primary" onClick={() => setOpen((value) => !value)}>
+            {open ? "Close" : "Upload from this computer"}
+          </button>
+        ) : null}
+      </header>
+      {canUpload && open ? (
+        <form className="panel" onSubmit={submit}>
+          <div className="panel-head">
+            <h2>Upload from this computer</h2>
+            <p>Drop photos from the desktop, or click and pick them. One piece can have several. Sales swipe through all of them.</p>
+          </div>
+          <PhotoDrop count={photos.length} onFiles={(files) => void onPhotos(files)} />
+          {photos.length > 0 ? (
+            <div className="photo-row">
+              {photos.map((src, index) => (
+                <img key={`${src.slice(0, 24)}-${index}`} src={src} alt="" />
+              ))}
+            </div>
+          ) : null}
+          <div className="form-grid">
+            <label className="field">
+              <span>Name</span>
+              <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Gulabi kadwa" />
+            </label>
+            <label className="field">
+              <span>Fabric</span>
+              <input value={fabric} onChange={(event) => setFabric(event.target.value)} placeholder="Katan silk" />
+            </label>
+            <label className="field">
+              <span>SKU</span>
+              <input value={sku} onChange={(event) => setSku(event.target.value)} placeholder="BAN-04" />
+            </label>
+            <label className="field">
+              <span>Wholesale price</span>
+              <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="numeric" placeholder="18500" />
+            </label>
+            <label className="field">
+              <span>MRP</span>
+              <input value={mrp} onChange={(event) => setMrp(event.target.value)} inputMode="numeric" placeholder="24000" />
+            </label>
+            <label className="field">
+              <span>In the house</span>
+              <input value={stock} onChange={(event) => setStock(event.target.value)} inputMode="numeric" />
+            </label>
+          </div>
+          <PresetRow value={preset} choices={choices} onChange={setPreset} />
+          {error ? <p className="notice">{error}</p> : null}
+          <button className="btn primary" type="submit" disabled={saving}>
+            {saving ? "Saving the photo" : `Upload to ${collection.name}`}
+          </button>
+        </form>
+      ) : null}
+      {error && !open ? <p className="notice">{error}</p> : null}
+      <div className="product-grid">
+        {pieces.map((product) => (
+          <article key={product.id} className="catalog-piece">
+            <div className="shot">
+              {(product.photos?.[0] ?? product.photo) ? (
+                <img src={product.photos?.[0] ?? product.photo} alt="" />
+              ) : (
+                <Fabric
+                  pattern={product.pattern}
+                  ground={product.ground}
+                  ink={product.ink}
+                  accent={product.accent}
+                  className="shot-fill"
+                />
+              )}
+              {(product.photos?.length ?? 0) > 1 ? <span className="photo-count">{product.photos?.length}</span> : null}
+            </div>
+            {(product.photos?.length ?? 0) > 1 ? (
+              <div className="photo-row">
+                {product.photos?.map((src) => (
+                  <img key={src} src={src} alt="" />
+                ))}
+              </div>
+            ) : null}
+            <div className="piece-copy">
+              {collection?.kind === "saree" ? <p className="piece-brand">Bawani</p> : null}
+              <h3>{product.name}</h3>
+              <p>
+                {product.fabric} · {product.sku}
+              </p>
+              <strong>{inr(product.price)}</strong>
+              <small>{product.stock} in the house</small>
+              {canUpload ? (
+                <label className="text-btn photo-replace">
+                  Add photos from this computer
+                  <input
+                    type="file"
+                    accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp"
+                    multiple
+                    onChange={(event) => {
+                      void addMore(product.id, event.target.files ?? undefined);
+                      event.currentTarget.value = "";
+                    }}
+                  />
+                </label>
+              ) : null}
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  );
+}

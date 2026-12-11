@@ -1,0 +1,155 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import type { FieldOrder } from "@/lib/field-order";
+import { inr, roleLabel } from "@/lib/format";
+import { Boot, useHouse } from "@/lib/store";
+
+const LINKS = [
+  { href: "/floor", label: "Floor", desk: true },
+  { href: "/showroom", label: "Showroom", desk: false },
+  { href: "/collections", label: "Collections", desk: true },
+  { href: "/orders", label: "Orders", desk: false },
+  { href: "/places", label: "Places", desk: true },
+  { href: "/team", label: "Team", desk: true },
+];
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  const house = useHouse();
+  const pathname = usePathname();
+  const router = useRouter();
+  const { ready, session, leave, resetHouse, receiveFieldOrders } = house;
+  const [alerts, setAlerts] = useState<FieldOrder[]>([]);
+  const seen = useRef<Set<string> | null>(null);
+  const receiveRef = useRef(receiveFieldOrders);
+  receiveRef.current = receiveFieldOrders;
+
+  useEffect(() => {
+    if (!session || session.role === "sales") return;
+    let live = true;
+    async function pull() {
+      try {
+        const response = await fetch("/api/orders", { cache: "no-store" });
+        if (!response.ok) return;
+        const body = (await response.json()) as { orders?: FieldOrder[] };
+        const list = body.orders ?? [];
+        if (!live) return;
+        receiveRef.current(list);
+        if (!seen.current) {
+          seen.current = new Set(list.map((order) => order.id));
+          const recent = list.filter((order) => Date.now() - new Date(order.at).getTime() < 2 * 60 * 1000);
+          if (recent.length > 0) setAlerts(recent.slice(0, 3));
+          return;
+        }
+        const fresh = list.filter((order) => !seen.current?.has(order.id));
+        fresh.forEach((order) => seen.current?.add(order.id));
+        if (fresh.length > 0) setAlerts((current) => [...fresh, ...current].slice(0, 3));
+      } catch {
+        /* the desk will try again */
+      }
+    }
+    void pull();
+    const timer = window.setInterval(() => void pull(), 6000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [session]);
+
+  useEffect(() => {
+    if (!ready) return;
+    if (!session) {
+      sessionStorage.removeItem("sutra-session");
+      if (pathname !== "/") router.replace("/");
+      return;
+    }
+    const desk =
+      pathname.startsWith("/floor") ||
+      pathname.startsWith("/collections") ||
+      pathname.startsWith("/places") ||
+      pathname.startsWith("/team");
+    if (session.role === "sales" && desk) router.replace("/showroom");
+  }, [pathname, ready, router, session]);
+
+  if (!ready || !session) return <Boot />;
+  const desk =
+    pathname.startsWith("/floor") ||
+    pathname.startsWith("/collections") ||
+    pathname.startsWith("/places") ||
+    pathname.startsWith("/team");
+  if (session.role === "sales" && desk) return <Boot />;
+
+  const home = session.role === "sales" ? "/showroom" : "/floor";
+  const links = LINKS.filter((link) => session.role !== "sales" || !link.desk);
+
+  return (
+    <div className="shell">
+      <aside className="nav">
+        <Link href={home} className="brand">
+          <span>Sutra</span>
+          <small>Field house</small>
+        </Link>
+        <nav className="nav-links">
+          {links.map((link) => {
+            const on = pathname === link.href || pathname.startsWith(`${link.href}/`);
+            return (
+              <Link key={link.href} href={link.href} aria-current={on ? "page" : undefined}>
+                {link.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="nav-foot">
+          <strong>{session.name}</strong>
+          <span>{roleLabel(session.role)}</span>
+          {session.role === "super" ? (
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => {
+                if (window.confirm("Put the sample house back on this browser?")) resetHouse();
+              }}
+            >
+              Restore sample
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="text-btn"
+            onClick={() => {
+              leave();
+              router.push("/");
+            }}
+          >
+            Sign out
+          </button>
+        </div>
+      </aside>
+      <div className="stage">
+        {session.role !== "sales" && alerts.length > 0 ? (
+          <div className="desk-alerts">
+            {alerts.map((order) => (
+              <article key={order.id}>
+                <p>
+                  <strong>{order.salesName}</strong> wrote an order for {order.buyer}
+                  {order.pin ? ` · Pin ${order.pin}` : ""} · {inr(order.total)}
+                </p>
+                <div>
+                  <Link href="/orders" onClick={() => setAlerts((current) => current.filter((item) => item.id !== order.id))}>
+                    Open
+                  </Link>
+                  <button type="button" onClick={() => setAlerts((current) => current.filter((item) => item.id !== order.id))}>
+                    Hide
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        ) : null}
+        {children}
+      </div>
+    </div>
+  );
+}

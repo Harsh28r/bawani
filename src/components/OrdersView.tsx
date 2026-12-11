@@ -1,0 +1,99 @@
+"use client";
+
+import { useState } from "react";
+import { ago, inr, lineTotal, nextStatus, statusLabel } from "@/lib/format";
+import { useHouse } from "@/lib/store";
+import type { OrderStatus } from "@/lib/types";
+
+const FILTERS: { id: "all" | OrderStatus; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "placed", label: "Just written" },
+  { id: "packed", label: "In the house" },
+  { id: "out", label: "On the way" },
+  { id: "delivered", label: "With the customer" },
+];
+
+export function OrdersView() {
+  const { orders, people, customers, session, setStatus } = useHouse();
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
+  const [query, setQuery] = useState("");
+  const mine = session?.role === "sales" ? orders.filter((order) => order.salesId === session.id) : orders;
+  const needle = query.trim().toLowerCase();
+  const shown = mine.filter((order) => {
+    if (filter !== "all" && order.status !== filter) return false;
+    if (!needle) return true;
+    const customer = customers.find((item) => item.id === order.customerId);
+    const sales = people.find((item) => item.id === order.salesId);
+    const hay = `${order.code} ${order.place} ${customer?.shop ?? ""} ${customer?.name ?? ""} ${sales?.name ?? ""}`.toLowerCase();
+    return hay.includes(needle);
+  });
+
+  return (
+    <div>
+      <header className="page-head">
+        <p className="eyebrow">{session?.role === "sales" ? "Your book" : "The book"}</p>
+        <h1>{session?.role === "sales" ? "Orders you wrote" : "Orders"}</h1>
+        <p className="lede">
+          Each one names the customer, the sales person who wrote it, and the place they were standing.
+        </p>
+      </header>
+      <div className="toolbar">
+        <div className="filters">
+          {FILTERS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={filter === item.id ? "chip on" : "chip"}
+              onClick={() => setFilter(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <label className="field search">
+          <span className="sr">Search</span>
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Shop, place, or SR number"
+          />
+        </label>
+      </div>
+      <div className="order-list">
+        {shown.length === 0 ? <p className="empty">Nothing in this view.</p> : null}
+        {shown.map((order) => {
+          const customer = customers.find((item) => item.id === order.customerId);
+          const sales = people.find((item) => item.id === order.salesId);
+          const upcoming = nextStatus(order.status);
+          return (
+            <article key={order.id} className="order-row">
+              <div>
+                <strong>{order.code}</strong>
+                <small>{ago(order.at)}</small>
+              </div>
+              <div>
+                <h2>
+                  {customer?.shop ?? "Customer"} <span>for {customer?.name}</span>
+                </h2>
+                <p>
+                  {order.place} · {sales?.name}
+                  {order.note ? ` · ${order.note}` : ""}
+                </p>
+                <p className="line-names">{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</p>
+              </div>
+              <div className="order-side">
+                <strong>{inr(lineTotal(order.lines))}</strong>
+                <span className={`stamp ${order.status}`}>{statusLabel(order.status)}</span>
+                {upcoming && session && session.role !== "sales" ? (
+                  <button type="button" className="btn quiet small" onClick={() => setStatus(order.id, upcoming)}>
+                    Mark {statusLabel(upcoming).toLowerCase()}
+                  </button>
+                ) : null}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

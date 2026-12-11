@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Quotation QT-0412 — ₹36,000</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --paper: #f3eee4;
+      --ink: #1b1612;
+      --muted: #6d6258;
+      --line: rgba(27, 22, 18, 0.14);
+      --maroon: #7a2430;
+      --deep: #3c1018;
+      --gold: #b08958;
+      --ivory: #f7f1e7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #e7e0d4;
+      color: var(--ink);
+      font-family: Outfit, "Gill Sans", "Trebuchet MS", sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+    .sheet {
+      width: 210mm;
+      margin: 24px auto;
+      background: var(--paper);
+      box-shadow: 0 24px 60px rgba(60, 16, 24, 0.12);
+    }
+    .band {
+      background: var(--deep);
+      color: var(--ivory);
+      padding: 22px 28px 20px 36px;
+      display: flex;
+      justify-content: space-between;
+      gap: 18px;
+      position: relative;
+    }
+    .band::before {
+      content: "";
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: 12px;
+      background: repeating-linear-gradient(180deg, #e6d3ae 0 8px, var(--maroon) 8px 13px, var(--gold) 13px 15px);
+    }
+    .brand small {
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-size: 11px;
+      color: #e6d3ae;
+    }
+    h1 {
+      font-family: Fraunces, Palatino, serif;
+      font-weight: 500;
+      font-size: 44px;
+      line-height: 0.85;
+      margin: 6px 0 0;
+    }
+    .meta { text-align: right; }
+    .meta strong {
+      display: block;
+      font-family: Fraunces, Palatino, serif;
+      font-size: 22px;
+      font-weight: 500;
+    }
+    .meta span { display: block; color: rgba(247, 241, 231, 0.78); margin-top: 2px; }
+    .body { padding: 18px 28px 26px; }
+    .who { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 12px; }
+    p { margin: 0; }
+    .kicker {
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      font-size: 11px;
+      color: var(--gold);
+      margin-bottom: 4px;
+    }
+    .fill {
+      display: inline-block;
+      min-width: 160px;
+      border-bottom: 1px solid var(--ink);
+      color: var(--maroon);
+    }
+    h2 {
+      font-family: Fraunces, Palatino, serif;
+      font-weight: 500;
+      font-size: 22px;
+      margin: 16px 0 8px;
+    }
+    table { width: 100%; border-collapse: collapse; }
+    th {
+      text-align: left;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      font-weight: 500;
+      padding: 0 8px 6px 0;
+      border-bottom: 1px solid var(--line);
+    }
+    td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+    td.amt, th.amt { text-align: right; white-space: nowrap; width: 96px; }
+    td small, .muted { color: var(--muted); }
+    .totals { margin-left: auto; width: 300px; margin-top: 8px; }
+    .totals div { display: flex; justify-content: space-between; padding: 4px 0; }
+    .totals .grand {
+      border-top: 1px solid var(--ink);
+      margin-top: 4px;
+      padding-top: 8px;
+      font-family: Fraunces, Palatino, serif;
+      font-size: 24px;
+    }
+    .start {
+      margin-top: 14px;
+      background: var(--deep);
+      color: var(--ivory);
+      border-radius: 16px;
+      padding: 14px 16px;
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: center;
+    }
+    .start strong {
+      font-family: Fraunces, Palatino, serif;
+      font-size: 28px;
+      font-weight: 500;
+    }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+    .box {
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 12px 14px;
+      background: rgba(255, 255, 255, 0.5);
+    }
+    .box h2 { margin: 0 0 6px; font-size: 18px; }
+    .box li { margin: 4px 0; }
+    .sign { display: flex; justify-content: space-between; margin-top: 16px; }
+    .sign div { width: 210px; }
+    .line { border-top: 1px solid var(--ink); margin-top: 28px; padding-top: 6px; font-size: 13px; color: var(--muted); }
+    .foot { margin-top: 12px; color: var(--muted); font-size: 12px; }
+    @media print {
+      body { background: white; }
+      .sheet { margin: 0; box-shadow: none; width: auto; }
+    }
+    @media (max-width: 800px) {
+      .sheet { width: auto; margin: 0; }
+      .band, .body { padding-left: 16px; padding-right: 16px; }
+      .who, .grid, .start { display: grid; grid-template-columns: 1fr; }
+      .meta { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <article class="sheet">
+    <header class="band">
+      <div class="brand">
+        <small>Website · Play Store · App Store</small>
+        <h1>Sutra</h1>
+      </div>
+      <div class="meta">
+        <strong>Quotation</strong>
+        <span>QT-0412</span>
+        <span>4 December 2026</span>
+        <span>Valid 15 days</span>
+      </div>
+    </header>
+    <div class="body">
+      <div class="who">
+        <div>
+          <p class="kicker">Prepared for</p>
+          <p><span class="fill">Client name</span></p>
+        </div>
+        <div>
+          <p class="kicker">From</p>
+          <p><span class="fill">Your name · phone</span></p>
+        </div>
+      </div>
+      <p>One house on the website, on Google Play, and on the Apple App Store. Admin uploads sarees and dresses. Sales writes the order for the customer. The floor shows the place.</p>
+
+      <h2>₹36,000</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Item</th>
+            <th>Detail</th>
+            <th class="amt">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Making charges</strong></td>
+            <td><small>Website for super admin, admin, and sales. Collections, orders, and the floor. One book shared with both apps.</small></td>
+            <td class="amt">₹20,000</td>
+          </tr>
+          <tr>
+            <td><strong>Play Store</strong></td>
+            <td><small>Android app, store listing, screenshots, privacy page, and upload to Google Play.</small></td>
+            <td class="amt">₹5,500</td>
+          </tr>
+          <tr>
+            <td><strong>App Store</strong></td>
+            <td><small>iOS app, store listing, screenshots, privacy page, and upload to the Apple App Store.</small></td>
+            <td class="amt">₹8,000</td>
+          </tr>
+          <tr>
+            <td><strong>Domain, 1 year</strong></td>
+            <td><small>The address for the website and the privacy page the stores ask for.</small></td>
+            <td class="amt">₹1,000</td>
+          </tr>
+          <tr>
+            <td><strong>Amazon S3, 1 year</strong></td>
+            <td><small>Photos of the sarees and dresses, on the website and both apps.</small></td>
+            <td class="amt">₹1,500</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="totals">
+        <div class="grand"><span>Total</span><span>₹36,000</span></div>
+      </div>
+
+      <div class="start">
+        <div>
+          <p class="kicker">To start</p>
+          <p>Half now. Half when the website is live and both apps are submitted to the stores.</p>
+        </div>
+        <strong>₹18,000</strong>
+      </div>
+      <p class="muted" style="margin-top:8px">Balance on submit: ₹18,000. UPI <span class="fill">your-upi@bank</span></p>
+
+      <div class="grid">
+        <div class="box">
+          <h2>Also required, paid to them</h2>
+          <ul>
+            <li>Google Play Console, ₹2,100 once, in the client’s Google account</li>
+            <li>Apple Developer, ₹8,500 for the year, in the client’s Apple account</li>
+          </ul>
+          <p class="muted" style="margin-top:8px">Play Store and the App Store will not accept the apps until these two accounts exist. They are paid to Google and Apple, so they sit outside the ₹36,000.</p>
+        </div>
+        <div class="box">
+          <h2>The client gives</h2>
+          <ul>
+            <li>House name for the domain</li>
+            <li>Sales people, shops, and cloth photos</li>
+            <li>One Android phone and one iPhone for the test install</li>
+          </ul>
+        </div>
+      </div>
+      <div class="sign">
+        <div><div class="line">Accepted by the client</div></div>
+        <div><div class="line">For Sutra</div></div>
+      </div>
+      <p class="foot">QT-0412. Making, Play Store upload, App Store upload, domain, and S3: ₹36,000. Start with ₹18,000. Google ₹2,100 once and Apple ₹8,500 a year are paid by the client to those companies. GST extra if it applies. Valid 15 days from 4 December 2026.</p>
+    </div>
+  </article>
+</body>
+</html>

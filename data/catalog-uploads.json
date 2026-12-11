@@ -1,0 +1,27 @@
+{
+  "added": [
+    {
+      "id": "umxhgo9x4",
+      "collectionId": "c1",
+      "collectionName": "Banarasi Bridal",
+      "kind": "saree",
+      "name": "tshirts",
+      "brand": "Bawani",
+      "fabric": "mens clothes",
+      "price": 18500,
+      "mrp": 20000,
+      "stock": 6,
+      "photo": "/uploads/umxhgo9x4-mxhgo9x4-0.jpg",
+      "photos": [
+        "/uploads/umxhgo9x4-mxhgo9x4-0.jpg",
+        "/uploads/umxhgo9x4-mxhgo9x5-1.jpg"
+      ]
+    }
+  ],
+  "photos": {
+    "umxhgo9x4": [
+      "/uploads/umxhgo9x4-mxhgo9x4-0.jpg",
+      "/uploads/umxhgo9x4-mxhgo9x5-1.jpg"
+    ]
+  }
+}
