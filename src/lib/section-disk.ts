@@ -29,14 +29,7 @@ function clean(input: unknown): HomeSection[] {
     .filter((item): item is HomeSection => Boolean(item))
     .slice(0, 8);
   const rows = cleaned.length > 0 ? cleaned : defaultSections;
-  let marked = false;
-  for (const item of rows) {
-    if (item.trending) {
-      if (marked) item.trending = false;
-      else marked = true;
-    }
-  }
-  if (!marked) {
+  if (!rows.some((item) => item.trending)) {
     const first = rows.find((item) => /trend/i.test(item.title)) ?? rows[0];
     if (first) first.trending = true;
   }

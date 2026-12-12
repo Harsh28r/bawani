@@ -160,6 +160,7 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [onHome, setOnHome] = useState(true);
   const [bandsOpen, setBandsOpen] = useState(false);
+  const [bandFilter, setBandFilter] = useState<"all" | "trending">("all");
   const [bannerId, setBannerId] = useState("s1");
   const [focusId, setFocusId] = useState<string | null>(null);
   const [photoAt, setPhotoAt] = useState(0);
@@ -1398,8 +1399,10 @@ export default function App() {
               </>
             ) : bandsOpen ? (
               <>
-                <Text style={styles.railLabel}>Collections</Text>
-                {homeSections.map((section) => {
+                <Text style={styles.railLabel}>{bandFilter === "trending" ? "Trending collections" : "Collections"}</Text>
+                {homeSections
+                  .filter((section) => bandFilter === "all" || section.trending)
+                  .map((section) => {
                   const shots = shelf
                     .filter((item) => item.collectionId === section.collectionId)
                     .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
@@ -1461,6 +1464,7 @@ export default function App() {
           onPress={() => {
             setOnHome(true);
             setBandsOpen(false);
+            setBandFilter("all");
             setQuery("");
           }}
         >
@@ -1472,6 +1476,7 @@ export default function App() {
           onPress={() => {
             setOnHome(false);
             setBandsOpen(true);
+            setBandFilter("all");
             setQuery("");
           }}
         >
@@ -1492,12 +1497,18 @@ export default function App() {
         <Pressable
           style={styles.shopTab}
           onPress={() => {
-            const trend =
-              homeSections.find((item) => item.trending) ??
-              homeSections.find((item) => /trend/i.test(item.title)) ??
-              homeSections[1] ??
-              homeSections[0];
-            if (trend) showSection(trend);
+            const flagged = homeSections.filter((item) => item.trending);
+            if (flagged.length === 1) {
+              showSection(flagged[0]);
+            } else if (flagged.length > 1) {
+              setOnHome(false);
+              setBandsOpen(true);
+              setBandFilter("trending");
+              setQuery("");
+            } else {
+              const trend = homeSections.find((item) => /trend/i.test(item.title)) ?? homeSections[1] ?? homeSections[0];
+              if (trend) showSection(trend);
+            }
           }}
         >
           <Ionicons name="flame-outline" size={22} color="#8d736c" />
@@ -2077,7 +2088,7 @@ function DeskHouse({
                 <Pressable
                   style={styles.trendRow}
                   onPress={() =>
-                    setSecRows((current) => current?.map((entry, at) => ({ ...entry, trending: at === index })) ?? current)
+                    setSecRows((current) => current?.map((entry, at) => (at === index ? { ...entry, trending: !entry.trending } : entry)) ?? current)
                   }
                 >
                   <Ionicons name={row.trending ? "flame" : "flame-outline"} size={16} color={row.trending ? "#a97b2f" : "#8d736c"} />
@@ -2086,7 +2097,7 @@ function DeskHouse({
                   </Text>
                   {row.trending ? <Ionicons name="checkmark-circle" size={16} color="#a97b2f" /> : null}
                 </Pressable>
-                <Text style={styles.muted}>The Trending tab on sales phones opens this band.</Text>
+                <Text style={styles.muted}>Trending bands show in the app's Trending tab.</Text>
                 {secRows.length > 1 ? (
                   <Pressable
                     style={styles.menuRow}

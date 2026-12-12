@@ -91,18 +91,19 @@ function HomeSections({ collections }: { collections: { id: string; name: string
             </select>
           </label>
           <label className="field">
-            <span>App tab</span>
-            <select
-              value={row.trending ? "trending" : "band"}
-              onChange={(event) =>
-                setRows((current) =>
-                  current?.map((item, at) => (at === index ? { ...item, trending: event.target.value === "trending" } : item)) ?? current,
-                )
-              }
-            >
-              <option value="band">Home band only</option>
-              <option value="trending">Trending tab</option>
-            </select>
+            <span>App tabs</span>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, paddingTop: 8 }}>
+              <input
+                type="checkbox"
+                checked={row.trending === true}
+                onChange={(event) =>
+                  setRows((current) =>
+                    current?.map((item, at) => (at === index ? { ...item, trending: event.target.checked } : item)) ?? current,
+                  )
+                }
+              />
+              <span>Show in the app&apos;s Trending tab</span>
+            </label>
           </label>
           <button
             type="button"
