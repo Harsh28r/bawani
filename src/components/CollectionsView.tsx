@@ -57,7 +57,7 @@ function HomeSections({ collections }: { collections: { id: string; name: string
     <form className="panel" onSubmit={(event) => void save(event)}>
       <div className="panel-head">
         <h2>App home sections</h2>
-        <p>Four bands on the sales phone. Rename a band, or point it at another category. The cloth in that category fills the band.</p>
+        <p>Bands on the sales phone. Add, rename, or remove a band, and point it at a category. The cloth in that category fills the band.</p>
       </div>
       {rows.map((row, index) => (
         <div className="form-grid" key={row.id}>
@@ -87,8 +87,29 @@ function HomeSections({ collections }: { collections: { id: string; name: string
               ))}
             </select>
           </label>
+          <button
+            type="button"
+            className="btn quiet small"
+            disabled={rows.length <= 1}
+            onClick={() => setRows((current) => current?.filter((_, at) => at !== index) ?? current)}
+          >
+            Remove
+          </button>
         </div>
       ))}
+      <button
+        type="button"
+        className="btn"
+        disabled={rows.length >= 8 || collections.length === 0}
+        onClick={() =>
+          setRows((current) => [
+            ...(current ?? []),
+            { id: `s${Date.now().toString(36)}`, title: "", collectionId: collections[0]?.id ?? "" },
+          ])
+        }
+      >
+        Add section
+      </button>
       {note ? <p className="lede">{note}</p> : null}
       <button className="btn primary" type="submit" disabled={saving}>
         {saving ? "Saving" : "Save sections"}

@@ -19,6 +19,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import appIcon from "./assets/icon.png";
 import { Kind, collections, inr, pieces, sales, shops } from "./src/catalog";
 import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, type HouseCategory, type HouseSection } from "./src/house";
 import { saveClothPhotos, shareOnWhatsApp } from "./src/cloth-files";
@@ -597,6 +598,7 @@ export default function App() {
       <View style={styles.sign}>
         <StatusBar style="dark" />
         <ScrollView contentContainerStyle={styles.signScroll} keyboardShouldPersistTaps="handled">
+          <Image source={appIcon} style={styles.signLogo} />
           <Text style={styles.signKicker}>The house on the road</Text>
           <Text style={styles.signHero}>Sutra</Text>
           <Text style={styles.signCopy}>Sign in with the ID and PIN you were given. Sales opens the shop. Super and admin open the desk.</Text>
@@ -1463,12 +1465,13 @@ export default function App() {
   );
 }
 
-type DeskTab = "floor" | "showroom" | "collections" | "orders" | "places" | "team";
+type DeskTab = "floor" | "showroom" | "collections" | "sections" | "orders" | "places" | "team";
 
 const DESK_TABS: { id: DeskTab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { id: "floor", label: "Floor", icon: "speedometer-outline" },
   { id: "showroom", label: "Showroom", icon: "storefront-outline" },
   { id: "collections", label: "Collections", icon: "albums-outline" },
+  { id: "sections", label: "Sections", icon: "grid-outline" },
   { id: "orders", label: "Orders", icon: "receipt-outline" },
   { id: "places", label: "Places", icon: "location-outline" },
   { id: "team", label: "Team", icon: "people-outline" },
@@ -1600,6 +1603,9 @@ function DeskHouse({
   const [personId, setPersonId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [showId, setShowId] = useState<string | null>(null);
+  const [secRows, setSecRows] = useState<{ id: string; title: string; collectionId: string }[] | null>(null);
+  const [secNote, setSecNote] = useState<string | null>(null);
+  const [secSaving, setSecSaving] = useState(false);
   const cardWidth = (width - 18 * 2 - 10) / 2;
 
   useEffect(() => {
@@ -1625,12 +1631,57 @@ function DeskHouse({
     return () => sub.remove();
   }, [collectionId, personId, pieceId, tab]);
 
+  useEffect(() => {
+    if (tab !== "sections" || secRows !== null) return;
+    let live = true;
+    void fetch(`${houseOrigin()}/api/sections`)
+      .then((response) => response.json())
+      .then((body: { sections?: { id: string; title: string; collectionId: string }[] }) => {
+        if (live && Array.isArray(body.sections)) setSecRows(body.sections);
+      })
+      .catch(() => {
+        if (live) setSecNote("Could not reach the desk server. Same Wi-Fi as the computer.");
+      });
+    return () => {
+      live = false;
+    };
+  }, [tab, secRows]);
+
+  async function saveHomeSections() {
+    if (!secRows) return;
+    const rows = secRows
+      .map((row) => ({ ...row, title: row.title.trim() }))
+      .filter((row) => row.title && row.collectionId);
+    if (rows.length === 0) {
+      setSecNote("Give every band a name.");
+      return;
+    }
+    setSecSaving(true);
+    setSecNote(null);
+    try {
+      const response = await fetch(`${houseOrigin()}/api/sections`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sections: rows }),
+      });
+      const body = (await response.json()) as { sections?: typeof rows; error?: string };
+      if (!response.ok) throw new Error(body.error || "Could not save the sections.");
+      setSecRows(body.sections ?? rows);
+      setSecNote("Saved. Sales phones show these bands.");
+    } catch (reason) {
+      setSecNote(reason instanceof Error ? reason.message : "Could not save the sections.");
+    } finally {
+      setSecSaving(false);
+    }
+  }
+
   function go(next: DeskTab) {
     setTab(next);
     setCollectionId(null);
     setPieceId(null);
     setPersonId(null);
     setQuery("");
+    if (next === "sections") setSecRows(null);
   }
 
   function openCollection(id: string) {
@@ -1935,6 +1986,81 @@ function DeskHouse({
         })}
       </View>
     );
+  } else if (tab === "sections") {
+    body = (
+      <View style={{ gap: 12 }}>
+        <Text style={styles.orderLede}>
+          Bands on the sales phone home screen. Name a band and pick the category whose cloth fills it. Sales phones pick this up within a few seconds.
+        </Text>
+        {secRows === null ? (
+          <Text style={styles.orderLede}>Loading the bands…</Text>
+        ) : (
+          <>
+            {secRows.map((row, index) => (
+              <View key={row.id} style={styles.signCard}>
+                <Text style={styles.signLabel}>Section name</Text>
+                <TextInput
+                  value={row.title}
+                  onChangeText={(value) =>
+                    setSecRows((current) => current?.map((item, at) => (at === index ? { ...item, title: value } : item)) ?? current)
+                  }
+                  placeholder="New Launch"
+                  placeholderTextColor="#b09a92"
+                  style={styles.deskSearch}
+                />
+                <Text style={[styles.signLabel, { marginTop: 10 }]}>Cloth from</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+                  {categories.map((item) => {
+                    const on = row.collectionId === item.id;
+                    return (
+                      <Pressable
+                        key={item.id}
+                        onPress={() =>
+                          setSecRows((current) => current?.map((entry, at) => (at === index ? { ...entry, collectionId: item.id } : entry)) ?? current)
+                        }
+                        style={[styles.deskChip, on && styles.deskChipOn]}
+                      >
+                        <Text style={[styles.deskChipText, on && styles.deskChipTextOn]} numberOfLines={1}>
+                          {item.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+                {secRows.length > 1 ? (
+                  <Pressable
+                    style={styles.menuRow}
+                    onPress={() => setSecRows((current) => current?.filter((_, at) => at !== index) ?? current)}
+                  >
+                    <Text style={[styles.menuText, { color: "#9c2b2b" }]}>Remove this band</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+            <Pressable
+              style={styles.deskLink}
+              disabled={secRows.length >= 8}
+              onPress={() =>
+                setSecRows((current) => [
+                  ...(current ?? []),
+                  { id: `s${Date.now().toString(36)}`, title: "", collectionId: categories[0]?.id ?? "" },
+                ])
+              }
+            >
+              <Ionicons name="add-circle-outline" size={20} color="#7a2430" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.menuText}>Add section</Text>
+                <Text style={styles.muted}>{secRows.length >= 8 ? "Eight bands is the most the phone shows." : "Up to eight bands"}</Text>
+              </View>
+            </Pressable>
+            {secNote ? <Text style={styles.locNote}>{secNote}</Text> : null}
+            <Pressable style={[styles.signButton, secSaving && styles.off]} disabled={secSaving} onPress={() => void saveHomeSections()}>
+              <Text style={styles.signButtonText}>{secSaving ? "Saving…" : "Save sections"}</Text>
+            </Pressable>
+          </>
+        )}
+      </View>
+    );
   } else {
     body = (
       <View style={{ gap: 12 }}>
@@ -2188,44 +2314,53 @@ function ClothCard({
   onLess: () => void;
 }) {
   const off = item.mrp > item.price ? Math.round((1 - item.price / item.mrp) * 100) : 0;
-  const photoHeight = Math.round(tile * 1.18);
+  const photoHeight = Math.round(tile * 1.22);
   return (
     <View style={[styles.dealCard, { width: tile }]}>
-      <Pressable onPress={onOpen}>
-        <View style={[styles.tile, { height: photoHeight }]}>
+      <View style={[styles.tile, { height: photoHeight }]}>
+        <Pressable onPress={onOpen} style={StyleSheet.absoluteFill}>
           <Image
             source={item.source}
             resizeMode={item.id.startsWith("u") ? "contain" : "cover"}
             style={StyleSheet.absoluteFill}
           />
-        </View>
-        <Text style={styles.tileName} numberOfLines={2}>
-          {item.name}
-        </Text>
-        <Text style={styles.cardPrices} numberOfLines={1}>
-          <Text style={styles.salePrice}>{inr(item.price)}</Text>
-          {off > 0 ? <Text style={styles.mrpPrice}> {inr(item.mrp)}</Text> : null}
-          {off > 0 ? <Text style={styles.offInline}>  {off}% off</Text> : null}
-        </Text>
-      </Pressable>
-      <Pressable style={styles.tileHeart} onPress={onWish}>
-        <Ionicons name={saved ? "heart" : "heart-outline"} size={16} color={saved ? "#7a2430" : "#3c2a26"} />
-      </Pressable>
-      {qty > 0 ? (
-        <View style={styles.qtyRow}>
-          <Pressable style={styles.qtyHit} onPress={onLess} hitSlop={6}>
-            <Ionicons name="remove" size={18} color="#fff" />
-          </Pressable>
-          <Text style={styles.qtyNum}>{qty}</Text>
-          <Pressable style={styles.qtyHit} onPress={onAdd} hitSlop={6}>
-            <Ionicons name="add" size={20} color="#fff" />
-          </Pressable>
-        </View>
-      ) : (
-        <Pressable style={styles.addBtn} onPress={onAdd}>
-          <Text style={styles.addBtnText}>Add to cart</Text>
         </Pressable>
-      )}
+        {off > 0 ? (
+          <View style={styles.offBadge}>
+            <Text style={styles.offBadgeText}>{off}% OFF</Text>
+          </View>
+        ) : null}
+        <Pressable style={[styles.tileHeart, saved && styles.tileHeartOn]} onPress={onWish}>
+          <Ionicons name={saved ? "heart" : "heart-outline"} size={16} color={saved ? "#fff" : "#3c2a26"} />
+        </Pressable>
+      </View>
+      <View style={styles.dealBody}>
+        <Pressable onPress={onOpen}>
+          <Text style={styles.tileName} numberOfLines={2}>
+            {item.name}
+          </Text>
+          <Text style={styles.cardPrices} numberOfLines={1}>
+            <Text style={styles.salePrice}>{inr(item.price)}</Text>
+            {off > 0 ? <Text style={styles.mrpPrice}> {inr(item.mrp)}</Text> : null}
+          </Text>
+        </Pressable>
+        {qty > 0 ? (
+          <View style={styles.qtyRow}>
+            <Pressable style={styles.qtyHit} onPress={onLess} hitSlop={6}>
+              <Ionicons name="remove" size={16} color="#fff" />
+            </Pressable>
+            <Text style={styles.qtyNum}>{qty}</Text>
+            <Pressable style={styles.qtyHit} onPress={onAdd} hitSlop={6}>
+              <Ionicons name="add" size={18} color="#fff" />
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable style={styles.addBtn} onPress={onAdd}>
+            <Ionicons name="bag-add-outline" size={13} color="#fff" />
+            <Text style={styles.addBtnText}>Add</Text>
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -2260,13 +2395,16 @@ function Field({
 
 const styles = StyleSheet.create({
   sign: { flex: 1, backgroundColor: "#f6f1eb" },
-  signScroll: { paddingTop: 72, paddingHorizontal: 22, paddingBottom: 40 },
-  signKicker: { color: "#7a2430", letterSpacing: 2.4, textTransform: "uppercase", fontSize: 12 },
-  signHero: { fontFamily: serif, fontStyle: "italic", color: "#7a2430", fontSize: 64, marginTop: 4 },
+  signScroll: { paddingTop: 56, paddingHorizontal: 22, paddingBottom: 40 },
+  signLogo: { width: 84, height: 84, borderRadius: 24, marginBottom: 20, alignSelf: "center" },
+  signKicker: { color: "#a97b2f", letterSpacing: 3, textTransform: "uppercase", fontSize: 11, fontWeight: "700" },
+  signHero: { fontFamily: serif, fontStyle: "italic", color: "#7a2430", fontSize: 58, marginTop: 2 },
   signCopy: { color: "#6d6258", fontSize: 16, lineHeight: 23, marginTop: 8, marginBottom: 22, maxWidth: 360 },
   signCard: {
     backgroundColor: "#fff",
-    borderRadius: 22,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "#f0e6d6",
     padding: 18,
     gap: 6,
     shadowColor: "#3c1018",
@@ -2280,12 +2418,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "#f6f1eb",
-    borderRadius: 14,
+    backgroundColor: "#faf5ec",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#efe4d2",
     paddingHorizontal: 14,
   },
   signInput: { flex: 1, paddingVertical: 14, color: "#3c2a26", fontSize: 17 },
-  signButton: { marginTop: 16, backgroundColor: "#7a2430", borderRadius: 14, paddingVertical: 15, alignItems: "center" },
+  signButton: { marginTop: 16, backgroundColor: "#7a2430", borderRadius: 16, paddingVertical: 16, alignItems: "center" },
   signButtonText: { color: "#fff", fontSize: 16, fontWeight: "700" },
   signError: { color: "#7a2430", marginTop: 6 },
   signHint: { color: "#8d736c", marginTop: 22, marginBottom: 10, letterSpacing: 0.4 },
@@ -2317,7 +2457,7 @@ const styles = StyleSheet.create({
   signName: { color: "#f7f1e7", fontSize: 18, fontFamily: serif },
   signMeta: { color: "rgba(247,241,231,0.55)", marginTop: 2 },
   signArea: { color: "#e6d3ae", fontSize: 12, maxWidth: 110, textAlign: "right" },
-  paper: { flex: 1, backgroundColor: "#f3eee4" },
+  paper: { flex: 1, backgroundColor: "#f8f3ec" },
   fill: { flex: 1 },
   pad: { padding: 20, paddingTop: 8, paddingBottom: 48, gap: 8 },
   lookTop: { paddingTop: 56, paddingHorizontal: 20, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
@@ -2333,10 +2473,10 @@ const styles = StyleSheet.create({
   avatarLgText: { color: "#fff", fontFamily: serif, fontSize: 28 },
   profileName: { fontFamily: serif, fontSize: 28, color: "#7a2430" },
   statRow: { flexDirection: "row", gap: 8 },
-  stat: { flex: 1, backgroundColor: "#fff", borderRadius: 16, paddingVertical: 12, paddingHorizontal: 10 },
+  stat: { flex: 1, backgroundColor: "#fff", borderRadius: 18, borderWidth: 1, borderColor: "#f0e6d6", paddingVertical: 12, paddingHorizontal: 10 },
   statNum: { fontFamily: serif, fontSize: 26, color: "#7a2430" },
   statLabel: { color: "#6d6258", fontSize: 12, marginTop: 2 },
-  menuCard: { backgroundColor: "#fff", borderRadius: 18, overflow: "hidden" },
+  menuCard: { backgroundColor: "#fff", borderRadius: 20, borderWidth: 1, borderColor: "#f0e6d6", overflow: "hidden" },
   menuRow: {
     paddingHorizontal: 16,
     paddingVertical: 16,
@@ -2351,8 +2491,8 @@ const styles = StyleSheet.create({
   menuGo: { color: "#7a2430", fontSize: 14 },
   signOutBtn: { marginTop: 22, alignItems: "center" },
   historyPad: { paddingBottom: 40 },
-  histCard: { backgroundColor: "#fffaf3", borderRadius: 18, padding: 16, marginHorizontal: 20, marginTop: 10, gap: 4 },
-  chartCard: { backgroundColor: "#fffaf3", borderRadius: 18, padding: 16, marginHorizontal: 20, marginTop: 8, gap: 10 },
+  histCard: { backgroundColor: "#fff", borderRadius: 20, borderWidth: 1, borderColor: "#f0e6d6", padding: 16, marginHorizontal: 20, marginTop: 10, gap: 4 },
+  chartCard: { backgroundColor: "#fff", borderRadius: 20, borderWidth: 1, borderColor: "#f0e6d6", padding: 16, marginHorizontal: 20, marginTop: 8, gap: 10 },
   chartRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   chartName: { width: 72, fontSize: 14, color: "#1b1612" },
   chartTrack: { flex: 1, height: 14, borderRadius: 7, backgroundColor: "#e7dfd0", overflow: "hidden" },
@@ -2360,11 +2500,13 @@ const styles = StyleSheet.create({
   chartValue: { width: 78, textAlign: "right", fontSize: 13, color: "#6d6258" },
   deskPhoto: { width: "100%", height: 280, borderRadius: 12, marginBottom: 8, backgroundColor: "#f3eee4" },
   deskThumb: { width: 132, height: 168, borderRadius: 14, backgroundColor: "#efe4da" },
-  deskOrder: { backgroundColor: "#fff", borderRadius: 16, padding: 14, gap: 4 },
+  deskOrder: { backgroundColor: "#fff", borderRadius: 18, borderWidth: 1, borderColor: "#f0e6d6", padding: 14, gap: 4 },
   deskPad: { padding: 18, paddingBottom: 120, gap: 12 },
   deskLink: {
     backgroundColor: "#fff",
-    borderRadius: 16,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#f0e6d6",
     padding: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -2372,11 +2514,13 @@ const styles = StyleSheet.create({
   },
   deskGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   deskCover: { width: "100%", height: 180, borderRadius: 14, backgroundColor: "#efe4da" },
-  deskHero: { width: 260, height: 340, borderRadius: 16, backgroundColor: "#efe4da" },
+  deskHero: { width: 260, height: 340, borderRadius: 18, backgroundColor: "#efe4da" },
   deskMini: { width: 56, height: 72, borderRadius: 10, backgroundColor: "#efe4da" },
   deskSearch: {
     backgroundColor: "#fff",
     borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#efe4d2",
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 16,
@@ -2402,7 +2546,7 @@ const styles = StyleSheet.create({
   actionBusy: { opacity: 0.6 },
   actionKicker: {
     textAlign: "center",
-    color: "#a68456",
+    color: "#a97b2f",
     letterSpacing: 1.4,
     textTransform: "uppercase",
     fontSize: 11,
@@ -2430,7 +2574,7 @@ const styles = StyleSheet.create({
   histTotal: { fontFamily: serif, fontSize: 22, color: "#1b1612", marginTop: 6 },
   slipWhen: { color: "#8a7b70", marginTop: 8 },
   slipBack: { textAlign: "center", color: "#7a2430", marginTop: 14, fontSize: 15 },
-  kicker: { color: "#a68456", letterSpacing: 2, textTransform: "uppercase", fontSize: 11 },
+  kicker: { color: "#a97b2f", letterSpacing: 2, textTransform: "uppercase", fontSize: 11 },
   pageTitle: { fontFamily: serif, fontSize: 42, color: "#1b1612", marginTop: 2 },
   lede: { color: "#6d6258", fontSize: 15, lineHeight: 21, paddingHorizontal: 20, marginTop: 6 },
   back: { color: "#7a2430", fontSize: 15, paddingBottom: 8 },
@@ -2466,7 +2610,7 @@ const styles = StyleSheet.create({
   kindWord: { fontFamily: serif, fontSize: 22, color: "#8a7b70" },
   kindLive: { color: "#1b1612" },
   kindDot: { color: "#c4b39a", fontSize: 22 },
-  store: { flex: 1, backgroundColor: "#f6f1eb" },
+  store: { flex: 1, backgroundColor: "#f8f3ec" },
   navyBar: {
     paddingTop: 52,
     paddingHorizontal: 18,
@@ -2478,7 +2622,7 @@ const styles = StyleSheet.create({
   },
   navyIcons: { flexDirection: "row", alignItems: "center", gap: 8 },
   navyIcon: { color: "#7a2430", fontSize: 16, fontWeight: "700" },
-  iconBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+  iconBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#fff", borderWidth: 1, borderColor: "#efe4d2", alignItems: "center", justifyContent: "center" },
   badge: {
     position: "absolute",
     top: -4,
@@ -2501,9 +2645,11 @@ const styles = StyleSheet.create({
   wishGo: { paddingHorizontal: 22, marginTop: 8 },
   searchWrap: { backgroundColor: "#f6f1eb", paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4 },
   searchBox: {
-    height: 46,
-    borderRadius: 23,
+    height: 48,
+    borderRadius: 24,
     backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: "#efe4d2",
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 14,
@@ -2536,14 +2682,15 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: "#7a2430",
     fontFamily: serif,
-    fontSize: 22,
+    fontSize: 21,
+    letterSpacing: 0.6,
   },
   kindRow: { flexDirection: "row", gap: 12, paddingHorizontal: 18, marginTop: 18 },
   kindCard: { flex: 1 },
-  kindPhoto: { height: 168, borderRadius: 18, overflow: "hidden", backgroundColor: "#efe4da" },
+  kindPhoto: { height: 180, borderRadius: 20, overflow: "hidden", backgroundColor: "#efe4da" },
   kindShade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 56, backgroundColor: "rgba(60,16,24,0.45)" },
-  kindLabel: { position: "absolute", left: 10, right: 10, bottom: 12, textAlign: "center", fontSize: 13, fontWeight: "700", letterSpacing: 1.8, color: "#fff" },
-  banner: { marginHorizontal: 18, height: 236, borderRadius: 22, overflow: "hidden", backgroundColor: "#4a1c18" },
+  kindLabel: { position: "absolute", left: 10, right: 10, bottom: 14, textAlign: "center", fontSize: 14, fontWeight: "800", letterSpacing: 2.2, color: "#fff" },
+  banner: { marginHorizontal: 18, height: 244, borderRadius: 24, overflow: "hidden", backgroundColor: "#4a1c18" },
   bannerScrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 110, backgroundColor: "rgba(40,12,16,0.38)" },
   bannerCopy: { position: "absolute", left: 16, right: 16, bottom: 16 },
   bannerTitle: { color: "#fff", fontFamily: serif, fontSize: 28 },
@@ -2590,11 +2737,13 @@ const styles = StyleSheet.create({
   tabOn: { color: "#7a2430" },
   shopBar: {
     position: "absolute",
-    left: 12,
-    right: 12,
-    bottom: 12,
+    left: 14,
+    right: 14,
+    bottom: 14,
     backgroundColor: "#fff",
-    borderRadius: 22,
+    borderRadius: 26,
+    borderWidth: 1,
+    borderColor: "#f0e6d6",
     flexDirection: "row",
     paddingTop: 10,
     paddingBottom: 10,
@@ -2608,70 +2757,81 @@ const styles = StyleSheet.create({
   shopTabMark: { fontSize: 15, fontWeight: "700", color: "#5c463f" },
   shopTabText: { fontSize: 11, color: "#8d736c" },
   sectionRail: { paddingHorizontal: 12, gap: 10, paddingTop: 10 },
-  railLabel: { marginTop: 22, marginBottom: 4, paddingHorizontal: 18, color: "#7a2430", fontFamily: serif, fontSize: 22 },
+  railLabel: { marginTop: 24, marginBottom: 4, paddingHorizontal: 18, color: "#7a2430", fontFamily: serif, fontSize: 20 },
   albums: { paddingHorizontal: 18, gap: 14, paddingTop: 8, paddingBottom: 4 },
-  album: { width: 62, height: 62, borderRadius: 31, overflow: "hidden", backgroundColor: "#f4f4f4", borderWidth: 1, borderColor: "#eeeeee" },
+  album: { width: 64, height: 64, borderRadius: 32, overflow: "hidden", backgroundColor: "#f4efe6", borderWidth: 2, borderColor: "#eadfd0" },
   albumPhoto: { width: "100%", height: "100%" },
   albumOn: { borderWidth: 2, borderColor: "#111111" },
-  albumName: { width: 62, marginTop: 6, fontSize: 11, lineHeight: 14, textAlign: "center", color: "#222222" },
+  albumName: { width: 64, marginTop: 6, fontSize: 11, lineHeight: 14, textAlign: "center", color: "#4a3a33" },
   emptyAlbum: { color: "#6d6258", paddingHorizontal: 20, paddingTop: 28, fontSize: 15 },
   albumNameOn: { color: "#1b1612" },
   grid: { paddingBottom: 110, backgroundColor: "#f6f1eb" },
   gridRow: { gap: 12, paddingHorizontal: 16, marginTop: 12 },
   dealCard: {
     backgroundColor: "#fff",
-    borderRadius: 16,
-    padding: 8,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#f0e6d6",
+    padding: 10,
+    paddingBottom: 12,
     shadowColor: "#3c1018",
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
     elevation: 2,
   },
-  tile: { borderRadius: 12, overflow: "hidden", backgroundColor: "#efe4da" },
+  tile: { borderRadius: 14, overflow: "hidden", backgroundColor: "#efe4da" },
   offBadge: {
     position: "absolute",
-    top: 8,
-    left: 8,
-    backgroundColor: "#7a2430",
-    borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 3,
-  },
-  offBadgeText: { color: "#ffffff", fontSize: 11, fontWeight: "700" },
-  cardPrices: { paddingHorizontal: 4, paddingBottom: 8 },
-  salePrice: { color: "#3c2a26", fontSize: 14, fontWeight: "800" },
-  mrpPrice: { color: "#a89890", fontSize: 11, textDecorationLine: "line-through" },
-  offInline: { color: "#7a2430", fontSize: 12, fontWeight: "800" },
-  addBtn: { marginTop: 8, backgroundColor: "#7a2430", borderRadius: 8, paddingVertical: 9, alignItems: "center" },
-  qtyRow: {
-    marginTop: 8,
+    top: 10,
+    left: 10,
     backgroundColor: "#7a2430",
     borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  offBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "800", letterSpacing: 0.6 },
+  dealBody: { paddingHorizontal: 2, paddingTop: 10, gap: 2 },
+  cardPrices: { paddingHorizontal: 2, paddingBottom: 2, paddingTop: 2 },
+  salePrice: { color: "#7a2430", fontSize: 14, fontWeight: "800" },
+  mrpPrice: { color: "#b3a494", fontSize: 11, textDecorationLine: "line-through" },
+  offInline: { color: "#7a2430", fontSize: 12, fontWeight: "800" },
+  addBtn: { marginTop: 10, backgroundColor: "#7a2430", borderRadius: 12, paddingVertical: 10, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4 },
+  qtyRow: {
+    marginTop: 10,
+    backgroundColor: "#7a2430",
+    borderRadius: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 4,
   },
-  qtyHit: { width: 34, height: 32, alignItems: "center", justifyContent: "center" },
+  qtyHit: { width: 36, height: 34, alignItems: "center", justifyContent: "center" },
   qtyNum: { color: "#fff", fontSize: 15, fontWeight: "700" },
-  qtyBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16 },
-  addBtnText: { color: "#ffffff", fontSize: 12, fontWeight: "700" },
+  qtyBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, borderRadius: 14 },
+  addBtnText: { color: "#ffffff", fontSize: 13, fontWeight: "700" },
   tileHeart: {
     position: "absolute",
-    top: 8,
-    right: 8,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "rgba(255,250,243,0.92)",
+    top: 14,
+    right: 14,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(255,255,255,0.95)",
     alignItems: "center",
     justifyContent: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
+  tileHeartOn: { backgroundColor: "#7a2430" },
   tileHeartMark: { fontSize: 16, color: "#111111" },
   heartOn: { color: "#7a2430" },
-  tileName: { color: "#3c2a26", fontSize: 13, lineHeight: 17, paddingHorizontal: 2, paddingTop: 8 },
-  brandLine: { color: "#a68456", fontSize: 12, letterSpacing: 1.4, textTransform: "uppercase" },
+  tileName: { color: "#33201f", fontSize: 13, lineHeight: 17, paddingHorizontal: 2, paddingTop: 8, minHeight: 34 },
+  brandLine: { color: "#a97b2f", fontSize: 12, letterSpacing: 1.4, textTransform: "uppercase" },
   tilePrice: { color: "#e6d3ae", fontSize: 12, marginTop: 2 },
   muted: { color: "#6d6258" },
   dock: {
@@ -2690,7 +2850,7 @@ const styles = StyleSheet.create({
   dockKicker: { color: "#e6d3ae", fontSize: 12 },
   dockTotal: { color: "#f7f1e7", fontFamily: serif, fontSize: 26 },
   dockGo: { color: "#f7f1e7", fontSize: 15 },
-  product: { flex: 1, backgroundColor: "#f6f1eb" },
+  product: { flex: 1, backgroundColor: "#f8f3ec" },
   productTop: {
     paddingTop: 48,
     paddingHorizontal: 16,
@@ -2702,8 +2862,8 @@ const styles = StyleSheet.create({
   heartHit: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: "#fffaf3", borderWidth: 2, borderColor: "#f7f1e7" },
   heartFloat: { position: "absolute", top: 50, right: 14, zIndex: 6 },
   heartMark: { fontSize: 22, color: "#1b1612" },
-  stage: { backgroundColor: "#efe4da" },
-  productScroll: { flex: 1, backgroundColor: "#f6f1eb" },
+  stage: { backgroundColor: "#f1e9dd" },
+  productScroll: { flex: 1, backgroundColor: "#f8f3ec" },
   photoPill: {
     position: "absolute",
     right: 12,
@@ -2764,7 +2924,7 @@ const styles = StyleSheet.create({
   },
   zoomCount: { color: "#1b1612", fontSize: 15 },
   zoomHint: { textAlign: "center", color: "#6d6258", marginTop: 8 },
-  thumbPhoto: { borderRadius: 8, backgroundColor: "#f3eee4", borderWidth: 1, borderColor: "#e7dfd0" },
+  thumbPhoto: { borderRadius: 10, backgroundColor: "#f3eee4", borderWidth: 1, borderColor: "#e7dfd0" },
   thumbOn: { borderWidth: 2, borderColor: "#7a2430" },
   productBody: { paddingBottom: 28, backgroundColor: "#f6f1eb" },
   productCopy: { paddingHorizontal: 18, paddingTop: 16, gap: 6 },
@@ -2774,7 +2934,7 @@ const styles = StyleSheet.create({
   mrp: { color: "#a89890", textDecorationLine: "line-through", fontSize: 15 },
   offTag: { color: "#7a2430", fontSize: 15, fontWeight: "700" },
   factRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
-  fact: { backgroundColor: "#fff", color: "#5c463f", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6, overflow: "hidden", fontSize: 13 },
+  fact: { backgroundColor: "#fff", color: "#5c463f", borderRadius: 999, borderWidth: 1, borderColor: "#efe4d2", paddingHorizontal: 12, paddingVertical: 6, overflow: "hidden", fontSize: 13 },
   stockLine: { color: "#7a2430", marginTop: 2 },
   moreLabel: { marginTop: 22, marginBottom: 4, color: "#7a2430", fontFamily: serif, fontSize: 22 },
   moreGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 10 },
@@ -2784,13 +2944,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 12,
     paddingBottom: 14,
-    backgroundColor: "#f6f1eb",
+    backgroundColor: "#fff",
+    borderTopWidth: 1,
+    borderTopColor: "#f0e6d6",
   },
   wishBtn: {
     flex: 1,
     borderWidth: 1,
     borderColor: "#eadfd6",
-    borderRadius: 14,
+    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 14,
@@ -2801,7 +2963,7 @@ const styles = StyleSheet.create({
   wishBtnOn: { borderColor: "#7a2430", backgroundColor: "#f8efe8" },
   wishBtnText: { color: "#3c2a26", fontSize: 14, fontWeight: "600" },
   wishBtnTextOn: { color: "#7a2430" },
-  cartBtn: { flex: 1.5, backgroundColor: "#7a2430", borderRadius: 14, alignItems: "center", justifyContent: "center", paddingVertical: 14 },
+  cartBtn: { flex: 1.5, backgroundColor: "#7a2430", borderRadius: 16, alignItems: "center", justifyContent: "center", paddingVertical: 15 },
   cartBtnText: { color: "#fff", fontSize: 15, fontWeight: "700" },
   orderLink: { paddingBottom: 12, alignItems: "center", backgroundColor: "#fff" },
   orderLinkText: { color: "#7a2430", fontSize: 14 },
@@ -2811,7 +2973,7 @@ const styles = StyleSheet.create({
   shopText: { color: "#1b1612" },
   shopTextOn: { color: "#f7f1e7" },
   field: { gap: 4, marginTop: 8 },
-  input: { backgroundColor: "#fffaf3", borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: "#1b1612" },
+  input: { backgroundColor: "#fff", borderRadius: 14, borderWidth: 1, borderColor: "#eadfd2", paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: "#1b1612" },
   inputMulti: { minHeight: 76, textAlignVertical: "top" },
   fetchBtn: { marginTop: 12, borderWidth: 1, borderColor: "#7a2430", borderRadius: 999, paddingVertical: 12, alignItems: "center" },
   fetchBtnText: { color: "#7a2430", fontSize: 15 },

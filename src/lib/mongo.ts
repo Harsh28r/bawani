@@ -6,7 +6,7 @@ const globalMongo = globalThis as unknown as { sutraMongo?: Promise<MongoClient>
 
 function client() {
   if (!globalMongo.sutraMongo) {
-    const mongo = new MongoClient(uri, { serverSelectionTimeoutMS: 2000 });
+    const mongo = new MongoClient(uri, { serverSelectionTimeoutMS: 10000 });
     globalMongo.sutraMongo = mongo.connect().catch((error: unknown) => {
       globalMongo.sutraMongo = undefined;
       throw error;
@@ -19,6 +19,6 @@ export async function houseDb(): Promise<Db> {
   try {
     return (await client()).db("bawaii");
   } catch {
-    throw new Error("MongoDB is not running. Start it, then use mongodb://localhost:27017/bawaii.");
+    throw new Error("Could not reach MongoDB.");
   }
 }

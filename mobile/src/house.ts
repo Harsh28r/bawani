@@ -1,5 +1,3 @@
-import { NativeModules } from "react-native";
-
 export type HousePiece = {
   id: string;
   collectionId: string;
@@ -16,17 +14,12 @@ export type HousePiece = {
   held?: boolean;
 };
 
-const deskLan = __DEV__ ? "http://192.168.0.227:8081" : "http://192.168.0.227:3010";
+const liveHouse = "https://bawani.vercel.app";
+const deskLan = "http://192.168.0.227:3001";
 
 export function houseOrigin() {
-  if (!__DEV__) return "http://192.168.0.227:3010";
-  const source = NativeModules as { SourceCode?: { scriptURL?: string } };
-  const script = source.SourceCode?.scriptURL ?? "";
-  const match = script.match(/(?:https?|exp):\/\/([^/:]+):(\d+)/i);
-  if (!match) return deskLan;
-  const host = match[1];
-  if (host === "localhost" || host === "127.0.0.1") return deskLan;
-  return `http://${host}:${match[2]}`;
+  if (!__DEV__) return liveHouse;
+  return deskLan;
 }
 
 export async function checkLogin(id: string, pin: string) {
@@ -96,7 +89,7 @@ export const fallbackSections: HouseSection[] = [
 ];
 
 export async function loadHouse() {
-  const origins = [...new Set([houseOrigin(), deskLan])];
+  const origins = __DEV__ ? [...new Set([houseOrigin(), deskLan])] : [liveHouse];
   for (const origin of origins) {
     try {
       const response = await fetch(`${origin}/api/catalog?t=${Date.now()}`);
@@ -121,7 +114,7 @@ export async function loadHouse() {
         });
       }
       const sections = Array.isArray(body.sections)
-        ? body.sections.filter((item) => item.title && item.collectionId).slice(0, 4)
+        ? body.sections.filter((item) => item.title && item.collectionId).slice(0, 8)
         : [];
       return { pieces: body.pieces, categories, sections: sections.length > 0 ? sections : fallbackSections, origin };
     } catch (error) {

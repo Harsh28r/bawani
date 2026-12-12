@@ -26,7 +26,7 @@ function clean(input: unknown): HomeSection[] {
       return { id: row.id?.trim() || `s${index + 1}`, title, collectionId };
     })
     .filter((item): item is HomeSection => Boolean(item))
-    .slice(0, 4);
+    .slice(0, 8);
   return rows.length > 0 ? rows : defaultSections;
 }
 
