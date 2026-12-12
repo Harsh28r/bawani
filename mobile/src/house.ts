@@ -79,11 +79,12 @@ export type HouseSection = {
   id: string;
   title: string;
   collectionId: string;
+  trending?: boolean;
 };
 
 export const fallbackSections: HouseSection[] = [
   { id: "s1", title: "New Launch", collectionId: "c2" },
-  { id: "s2", title: "Trending Now", collectionId: "c6" },
+  { id: "s2", title: "Trending Now", collectionId: "c6", trending: true },
   { id: "s3", title: "New Arrival", collectionId: "c1" },
   { id: "s4", title: "Daily Wear", collectionId: "c3" },
 ];
@@ -114,7 +115,10 @@ export async function loadHouse() {
         });
       }
       const sections = Array.isArray(body.sections)
-        ? body.sections.filter((item) => item.title && item.collectionId).slice(0, 8)
+        ? body.sections
+            .filter((item) => item.title && item.collectionId)
+            .map((item) => ({ id: item.id, title: item.title, collectionId: item.collectionId, trending: item.trending === true }))
+            .slice(0, 8)
         : [];
       return { pieces: body.pieces, categories, sections: sections.length > 0 ? sections : fallbackSections, origin };
     } catch (error) {

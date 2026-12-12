@@ -11,7 +11,7 @@ import { useHouse } from "@/lib/store";
 import type { Kind } from "@/lib/types";
 
 function HomeSections({ collections }: { collections: { id: string; name: string }[] }) {
-  const [rows, setRows] = useState<{ id: string; title: string; collectionId: string }[] | null>(null);
+  const [rows, setRows] = useState<{ id: string; title: string; collectionId: string; trending?: boolean }[] | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -19,7 +19,7 @@ function HomeSections({ collections }: { collections: { id: string; name: string
     let live = true;
     void fetch("/api/sections")
       .then((response) => response.json())
-      .then((body: { sections?: { id: string; title: string; collectionId: string }[] }) => {
+      .then((body: { sections?: { id: string; title: string; collectionId: string; trending?: boolean }[] }) => {
         if (live && Array.isArray(body.sections)) setRows(body.sections);
       })
       .catch(() => {
@@ -41,7 +41,10 @@ function HomeSections({ collections }: { collections: { id: string; name: string
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sections: rows }),
       });
-      const body = (await response.json()) as { sections?: { id: string; title: string; collectionId: string }[]; error?: string };
+      const body = (await response.json()) as {
+        sections?: { id: string; title: string; collectionId: string; trending?: boolean }[];
+        error?: string;
+      };
       if (!response.ok) throw new Error(body.error || "Could not save the sections.");
       setRows(body.sections ?? rows);
       setNote("Saved. The sales phone shows these sections.");
@@ -85,6 +88,20 @@ function HomeSections({ collections }: { collections: { id: string; name: string
                   {collection.name}
                 </option>
               ))}
+            </select>
+          </label>
+          <label className="field">
+            <span>App tab</span>
+            <select
+              value={row.trending ? "trending" : "band"}
+              onChange={(event) =>
+                setRows((current) =>
+                  current?.map((item, at) => (at === index ? { ...item, trending: event.target.value === "trending" } : item)) ?? current,
+                )
+              }
+            >
+              <option value="band">Home band only</option>
+              <option value="trending">Trending tab</option>
             </select>
           </label>
           <button

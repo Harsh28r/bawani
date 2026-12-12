@@ -159,6 +159,7 @@ export default function App() {
   const [collectionId, setCollectionId] = useState("c1");
   const [query, setQuery] = useState("");
   const [onHome, setOnHome] = useState(true);
+  const [bandsOpen, setBandsOpen] = useState(false);
   const [bannerId, setBannerId] = useState("s1");
   const [focusId, setFocusId] = useState<string | null>(null);
   const [photoAt, setPhotoAt] = useState(0);
@@ -371,7 +372,7 @@ export default function App() {
   const needle = query.trim().toLowerCase();
   const gridData = (needle
     ? shelf.filter((item) => `${item.name} ${item.collectionName}`.toLowerCase().includes(needle))
-    : onHome
+    : onHome || bandsOpen
       ? []
       : rail
   ).sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
@@ -417,6 +418,7 @@ export default function App() {
     setBannerId(section.id);
     setCollectionId(section.collectionId);
     setOnHome(false);
+    setBandsOpen(false);
     setQuery("");
   }
 
@@ -425,6 +427,7 @@ export default function App() {
     const first = shelf.find((item) => item.kind === kind);
     if (first) setCollectionId(first.collectionId);
     setOnHome(false);
+    setBandsOpen(false);
     setQuery("");
   }
 
@@ -1222,7 +1225,7 @@ export default function App() {
         contentContainerStyle={styles.grid}
         keyboardShouldPersistTaps="handled"
         ListEmptyComponent={
-          onHome && !needle ? undefined : (
+          (onHome || bandsOpen) && !needle ? undefined : (
             <Text style={styles.emptyAlbum}>
               {needle ? "No cloth matches that search." : "Nothing in this section yet. Upload a photo from the computer and it shows here."}
             </Text>
@@ -1291,6 +1294,7 @@ export default function App() {
                         setFilter(album.kind);
                         setCollectionId(album.id);
                         setOnHome(false);
+                        setBandsOpen(false);
                         setQuery("");
                       }}
                     >
@@ -1392,6 +1396,43 @@ export default function App() {
                   );
                 })}
               </>
+            ) : bandsOpen ? (
+              <>
+                <Text style={styles.railLabel}>Collections</Text>
+                {homeSections.map((section) => {
+                  const shots = shelf
+                    .filter((item) => item.collectionId === section.collectionId)
+                    .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
+                  if (shots.length === 0) return null;
+                  const cover = shots[0];
+                  return (
+                    <Pressable key={section.id} style={styles.bandCard} onPress={() => showSection(section)}>
+                      <View style={styles.bandCover}>
+                        <Image
+                          source={cover.source}
+                          resizeMode={cover.id.startsWith("u") ? "contain" : "cover"}
+                          style={StyleSheet.absoluteFill}
+                        />
+                      </View>
+                      <View style={styles.bandInfo}>
+                        <Text style={styles.bandTitle} numberOfLines={1}>
+                          {section.title}
+                        </Text>
+                        <Text style={styles.bandCount}>
+                          {shots.length} {shots.length === 1 ? "piece" : "pieces"}
+                        </Text>
+                      </View>
+                      {section.trending ? (
+                        <View style={styles.trendFlag}>
+                          <Ionicons name="flame" size={11} color="#a97b2f" />
+                          <Text style={styles.trendFlagText}>Trending</Text>
+                        </View>
+                      ) : null}
+                      <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+                    </Pressable>
+                  );
+                })}
+              </>
             ) : (
               <View style={styles.titleRow}>
                 <View style={styles.titleRule} />
@@ -1419,6 +1460,7 @@ export default function App() {
           style={styles.shopTab}
           onPress={() => {
             setOnHome(true);
+            setBandsOpen(false);
             setQuery("");
           }}
         >
@@ -1429,6 +1471,7 @@ export default function App() {
           style={styles.shopTab}
           onPress={() => {
             setOnHome(false);
+            setBandsOpen(true);
             setQuery("");
           }}
         >
@@ -1449,7 +1492,11 @@ export default function App() {
         <Pressable
           style={styles.shopTab}
           onPress={() => {
-            const trend = homeSections.find((item) => /trend/i.test(item.title)) ?? homeSections[1] ?? homeSections[0];
+            const trend =
+              homeSections.find((item) => item.trending) ??
+              homeSections.find((item) => /trend/i.test(item.title)) ??
+              homeSections[1] ??
+              homeSections[0];
             if (trend) showSection(trend);
           }}
         >
@@ -1603,7 +1650,7 @@ function DeskHouse({
   const [personId, setPersonId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [showId, setShowId] = useState<string | null>(null);
-  const [secRows, setSecRows] = useState<{ id: string; title: string; collectionId: string }[] | null>(null);
+  const [secRows, setSecRows] = useState<HouseSection[] | null>(null);
   const [secNote, setSecNote] = useState<string | null>(null);
   const [secSaving, setSecSaving] = useState(false);
   const cardWidth = (width - 18 * 2 - 10) / 2;
@@ -1636,7 +1683,7 @@ function DeskHouse({
     let live = true;
     void fetch(`${houseOrigin()}/api/sections`)
       .then((response) => response.json())
-      .then((body: { sections?: { id: string; title: string; collectionId: string }[] }) => {
+      .then((body: { sections?: HouseSection[] }) => {
         if (live && Array.isArray(body.sections)) setSecRows(body.sections);
       })
       .catch(() => {
@@ -2027,6 +2074,19 @@ function DeskHouse({
                     );
                   })}
                 </ScrollView>
+                <Pressable
+                  style={styles.trendRow}
+                  onPress={() =>
+                    setSecRows((current) => current?.map((entry, at) => ({ ...entry, trending: at === index })) ?? current)
+                  }
+                >
+                  <Ionicons name={row.trending ? "flame" : "flame-outline"} size={16} color={row.trending ? "#a97b2f" : "#8d736c"} />
+                  <Text style={[styles.menuText, { flex: 1 }, row.trending && { color: "#a97b2f" }]}>
+                    {row.trending ? "Trending band" : "Mark as trending"}
+                  </Text>
+                  {row.trending ? <Ionicons name="checkmark-circle" size={16} color="#a97b2f" /> : null}
+                </Pressable>
+                <Text style={styles.muted}>The Trending tab on sales phones opens this band.</Text>
                 {secRows.length > 1 ? (
                   <Pressable
                     style={styles.menuRow}
@@ -2734,6 +2794,33 @@ const styles = StyleSheet.create({
   quadLabel: { color: "#3c2a26", fontFamily: serif, fontSize: 14, textAlign: "center" },
   viewAll: { marginHorizontal: 18, marginTop: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
   viewAllText: { color: "#7a2430", fontSize: 15, fontWeight: "700" },
+  bandCard: {
+    marginHorizontal: 18,
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    backgroundColor: "#fff",
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: "#f0e6d6",
+    padding: 10,
+  },
+  bandCover: { width: 64, height: 64, borderRadius: 14, overflow: "hidden", backgroundColor: "#f4efe6" },
+  bandInfo: { flex: 1 },
+  bandTitle: { color: "#3c2a26", fontFamily: serif, fontSize: 17 },
+  bandCount: { color: "#8d736c", fontSize: 12, marginTop: 2 },
+  trendFlag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: "#f7ecd9",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  trendFlagText: { color: "#a97b2f", fontSize: 10, fontWeight: "700" },
+  trendRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10, paddingVertical: 4 },
   tabOn: { color: "#7a2430" },
   shopBar: {
     position: "absolute",
