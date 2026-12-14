@@ -141,10 +141,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   {order.pin ? ` · Pin ${order.pin}` : ""} · {inr(order.total)}
                 </p>
                 <div className="alert-thumbs">
-                  {order.lines.slice(0, 4).map((line) => {
+                  {order.lines.slice(0, 3).map((line) => {
                     const product = products.find((item) => item.id === line.id);
                     return product?.photo ? (
-                      <Image key={`${order.id}-${line.id}`} src={product.photo} alt={line.name} width={72} height={94} unoptimized />
+                      <Image key={`${order.id}-${line.id}`} src={product.photo} alt={line.name} width={40} height={52} unoptimized />
                     ) : null;
                   })}
                 </div>

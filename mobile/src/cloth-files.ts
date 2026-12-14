@@ -1,6 +1,7 @@
 import { File, Paths } from "expo-file-system";
 import { Asset as MediaAsset, requestPermissionsAsync } from "expo-media-library";
-import * as Sharing from "expo-sharing";
+import * as Clipboard from "expo-clipboard";
+import Share from "react-native-share";
 import { Image, type ImageSourcePropType } from "react-native";
 
 function sourceUri(source: ImageSourcePropType): string | null {
@@ -23,16 +24,30 @@ async function localFile(source: ImageSourcePropType, name: string) {
   return File.downloadFileAsync(uri, dest);
 }
 
-export async function shareOnWhatsApp(sources: ImageSourcePropType[], name: string) {
+export async function shareOnWhatsApp(sources: ImageSourcePropType[], name: string, caption: string) {
   if (sources.length === 0) throw new Error("This cloth has no photo.");
-  if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing is not available on this phone.");
+  try {
+    await Clipboard.setStringAsync(caption);
+  } catch {
+    // Clipboard is a fallback only.
+  }
+  const files: string[] = [];
   for (let index = 0; index < sources.length; index += 1) {
     const file = await localFile(sources[index], `${fileName(name)}-${index + 1}`);
-    await Sharing.shareAsync(file.uri, {
-      mimeType: "image/jpeg",
-      UTI: "public.jpeg",
-      dialogTitle: "WhatsApp",
+    files.push(file.uri);
+  }
+  try {
+    await Share.open({
+      urls: files,
+      message: caption,
+      title: name,
+      type: "image/jpeg",
+      failOnCancel: false,
     });
+  } catch (error) {
+    const text = error instanceof Error ? error.message : String(error);
+    if (/cancel|did not share/i.test(text)) return;
+    throw new Error("Could not open the share sheet.");
   }
 }
 
@@ -40,8 +55,17 @@ export async function saveClothPhotos(sources: ImageSourcePropType[], name: stri
   if (sources.length === 0) throw new Error("This cloth has no photo.");
   const permission = await requestPermissionsAsync(true);
   if (!permission.granted) throw new Error("Allow photos so this cloth can be saved.");
+  let saved = 0;
+  let failed = 0;
   for (let index = 0; index < sources.length; index += 1) {
-    const file = await localFile(sources[index], `${fileName(name)}-${index + 1}`);
-    await MediaAsset.create(file.uri);
+    try {
+      const file = await localFile(sources[index], `${fileName(name)}-${index + 1}`);
+      await MediaAsset.create(file.uri);
+      saved += 1;
+    } catch {
+      failed += 1;
+    }
   }
+  if (saved === 0) throw new Error("Could not save these photos. Check the photo permission.");
+  if (failed > 0) throw new Error(`Saved ${saved} of ${sources.length} photos.`);
 }

@@ -46,7 +46,7 @@ type DeskOrder = {
   pin: string;
   place: string;
   note?: string;
-  lines?: { id: string; name: string; qty: number; price: number }[];
+  lines?: { id: string; name: string; qty: number; price: number; photo?: string }[];
   total: number;
   at: string;
 };
@@ -1180,7 +1180,7 @@ export default function App() {
               <Text style={styles.fact}>{shot.stock} in stock</Text>
               {shot.photos.length > 1 ? <Text style={styles.fact}>{shot.photos.length} photos</Text> : null}
             </View>
-            <ClothActions sources={shot.photos} name={shot.name} />
+            <ClothActions sources={shot.photos} name={shot.name} price={shot.price} mrp={shot.mrp} />
             {others.length > 0 ? (
               <View>
                 <Text style={styles.moreLabel}>More in {shot.collectionName}</Text>
@@ -1588,8 +1588,8 @@ export default function App() {
             setQuery("");
           }}
         >
-          <Ionicons name="flame-outline" size={22} color="#8d736c" />
-          <Text style={styles.shopTabText}>Trending</Text>
+          <Ionicons name={bandFilter === "trending" ? "flame" : "flame-outline"} size={22} color={bandFilter === "trending" ? "#a97b2f" : "#8d736c"} />
+          <Text style={[styles.shopTabText, bandFilter === "trending" && { color: "#a97b2f" }]}>Trending</Text>
         </Pressable>
         <Pressable style={styles.shopTab} onPress={() => setPage("profile")}>
           <Ionicons name="person-outline" size={22} color="#8d736c" />
@@ -1602,14 +1602,14 @@ export default function App() {
 
 type DeskTab = "floor" | "showroom" | "collections" | "sections" | "orders" | "places" | "team";
 
-const DESK_TABS: { id: DeskTab; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { id: "floor", label: "Floor", icon: "speedometer-outline" },
-  { id: "showroom", label: "Showroom", icon: "storefront-outline" },
-  { id: "collections", label: "Collections", icon: "albums-outline" },
-  { id: "sections", label: "Sections", icon: "grid-outline" },
-  { id: "orders", label: "Orders", icon: "receipt-outline" },
-  { id: "places", label: "Places", icon: "location-outline" },
-  { id: "team", label: "Team", icon: "people-outline" },
+const DESK_TABS: { id: DeskTab; label: string; icon: keyof typeof Ionicons.glyphMap; color: string }[] = [
+  { id: "floor", label: "Floor", icon: "speedometer-outline", color: "#7a2430" },
+  { id: "showroom", label: "Showroom", icon: "storefront-outline", color: "#3d5a80" },
+  { id: "collections", label: "Collections", icon: "albums-outline", color: "#a97b2f" },
+  { id: "sections", label: "Sections", icon: "grid-outline", color: "#8a4b6b" },
+  { id: "orders", label: "Orders", icon: "receipt-outline", color: "#3f6b4f" },
+  { id: "places", label: "Places", icon: "location-outline", color: "#b5651d" },
+  { id: "team", label: "Team", icon: "people-outline", color: "#5b4a8a" },
 ];
 
 function sameDay(at: string) {
@@ -1618,16 +1618,27 @@ function sameDay(at: string) {
   return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
 }
 
-function ClothActions({ sources, name }: { sources: ImageSourcePropType[]; name: string }) {
+function ClothActions({ sources, name, price, mrp }: { sources: ImageSourcePropType[]; name: string; price?: number; mrp?: number }) {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const caption = (() => {
+    if (price == null) return `${name} · Bhavani`;
+    const off = mrp != null && mrp > price ? Math.round((1 - price / mrp) * 100) : 0;
+    const parts = [`${name} — ${inr(price)}`];
+    if (mrp != null && mrp > price) parts.push(`MRP ${inr(mrp)}`);
+    if (off > 0) parts.push(`${off}% off`);
+    parts.push("Shree Bhavani Sari");
+    return parts.join(" · ");
+  })();
 
   async function share() {
     if (busy || sources.length === 0) return;
     setBusy(true);
     setNote(null);
     try {
-      await shareOnWhatsApp(sources, name);
+      await shareOnWhatsApp(sources, name, caption);
+      setNote("Caption copied — paste it in WhatsApp if needed.");
     } catch (error) {
       setNote(error instanceof Error ? error.message : "Could not share these photos.");
     } finally {
@@ -1741,6 +1752,7 @@ function DeskHouse({
   const [secNote, setSecNote] = useState<string | null>(null);
   const [secSaving, setSecSaving] = useState(false);
   const [pings, setPings] = useState<DeskOrder[]>([]);
+  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   const seenOrders = useRef<Set<string> | null>(null);
   const cardWidth = (width - 18 * 2 - 10) / 2;
 
@@ -1772,6 +1784,10 @@ function DeskHouse({
         setPersonId(null);
         return true;
       }
+      if (openOrderId) {
+        setOpenOrderId(null);
+        return true;
+      }
       if (tab !== "floor") {
         setTab("floor");
         return true;
@@ -1779,7 +1795,7 @@ function DeskHouse({
       return false;
     });
     return () => sub.remove();
-  }, [collectionId, personId, pieceId, tab]);
+  }, [collectionId, openOrderId, personId, pieceId, tab]);
 
   useEffect(() => {
     if (tab !== "sections" || secRows !== null) return;
@@ -1830,6 +1846,7 @@ function DeskHouse({
     setCollectionId(null);
     setPieceId(null);
     setPersonId(null);
+    setOpenOrderId(null);
     setQuery("");
     if (next === "sections") setSecRows(null);
   }
@@ -1851,19 +1868,40 @@ function DeskHouse({
   const todayBooked = today.reduce((sum, order) => sum + order.total, 0);
   const needle = query.trim().toLowerCase();
 
+  function linePhoto(line: { id: string; photo?: string }): ImageSourcePropType | null {
+    const found = library.find((item) => item.id === line.id);
+    if (found) return found.source;
+    if (line.photo) {
+      return { uri: line.photo.startsWith("http") ? line.photo : `${houseOrigin()}${line.photo}` };
+    }
+    return null;
+  }
+
   function orderCard(order: DeskOrder) {
+    const coverLine = (order.lines ?? []).find((line) => line.photo || library.some((item) => item.id === line.id));
+    const cover = coverLine
+      ? (library.find((item) => item.id === coverLine.id)?.source ??
+        (coverLine.photo
+          ? ({ uri: coverLine.photo.startsWith("http") ? coverLine.photo : `${houseOrigin()}${coverLine.photo}` } as ImageSourcePropType)
+          : null))
+      : null;
     return (
       <Pressable key={order.id} style={styles.deskOrder} onPress={() => go("orders")}>
-        <Text style={styles.lineName}>{order.buyer}</Text>
-        <Text style={styles.muted}>
-          {order.salesName}
-          {order.shop ? ` · ${order.shop}` : ""}
-          {order.place ? ` · ${order.place}` : ""}
-          {order.pin ? ` · Pin ${order.pin}` : ""}
-        </Text>
-        {order.lines && order.lines.length > 0 ? (
-          <Text style={styles.muted}>{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</Text>
-        ) : null}
+        <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.lineName}>{order.buyer}</Text>
+            <Text style={styles.muted}>
+              {order.salesName}
+              {order.shop ? ` · ${order.shop}` : ""}
+              {order.place ? ` · ${order.place}` : ""}
+              {order.pin ? ` · Pin ${order.pin}` : ""}
+            </Text>
+            {order.lines && order.lines.length > 0 ? (
+              <Text style={styles.muted}>{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</Text>
+            ) : null}
+          </View>
+          {cover ? <Image source={cover} style={styles.pingThumb} resizeMode="cover" /> : null}
+        </View>
         <Text style={styles.salePrice}>{inr(order.total)}</Text>
       </Pressable>
     );
@@ -1906,7 +1944,7 @@ function DeskHouse({
           {piece.held ? "Red. This cloth is on hold. Sales will not see it." : "Green. Sales can see this and sell it."}
         </Text>
         <HoldSignal held={piece.held} onHold={(held) => onHold(piece.id, held)} />
-        {role === "admin" ? <ClothActions sources={piece.photos.length ? piece.photos : [piece.source]} name={piece.name} /> : null}
+        {role === "admin" ? <ClothActions sources={piece.photos.length ? piece.photos : [piece.source]} name={piece.name} price={piece.price} mrp={piece.mrp} /> : null}
         <Pressable style={styles.menuRow} onPress={() => openCollection(piece.collectionId)}>
           <Text style={styles.menuText}>Open {piece.collectionName}</Text>
           <Text style={styles.menuGo}>Collection</Text>
@@ -1941,18 +1979,18 @@ function DeskHouse({
           <Text style={styles.formError}>This phone cannot reach the computer. Stay on the same Wi-Fi, with the website running.</Text>
         ) : null}
         <View style={styles.statRow}>
-          <Pressable style={styles.stat} onPress={() => go("collections")}>
-            <Text style={styles.statNum}>{library.length}</Text>
-            <Text style={styles.statLabel}>Cloth</Text>
-          </Pressable>
-          <Pressable style={styles.stat} onPress={() => go("collections")}>
-            <Text style={styles.statNum}>{categories.length}</Text>
-            <Text style={styles.statLabel}>Categories</Text>
-          </Pressable>
-          <Pressable style={styles.stat} onPress={() => go("orders")}>
-            <Text style={styles.statNum}>{orders.length}</Text>
-            <Text style={styles.statLabel}>Orders</Text>
-          </Pressable>
+          {(
+            [
+              ["collections", library.length, "Cloth"],
+              ["collections", categories.length, "Categories"],
+              ["orders", orders.length, "Orders"],
+            ] as const
+          ).map(([id, value, label], index) => (
+            <Pressable key={label} style={[styles.stat, { backgroundColor: ["#fdf3e3", "#f3e9f5", "#e9f2ec"][index % 3] }]} onPress={() => go(id)}>
+              <Text style={styles.statNum}>{value}</Text>
+              <Text style={styles.statLabel}>{label}</Text>
+            </Pressable>
+          ))}
         </View>
         {(
           [
@@ -2079,23 +2117,58 @@ function DeskHouse({
         {shown.length === 0 ? (
           <Text style={styles.orderLede}>Nothing in this view. Orders from a sales phone show up here.</Text>
         ) : (
-          shown.map((order) => (
-            <View key={order.id} style={styles.deskOrder}>
-              <Text style={styles.lineName}>{order.code ? order.code : order.buyer}</Text>
-              <Text style={styles.muted}>{order.buyer}{order.shop ? ` · ${order.shop}` : ""}</Text>
-              <Text style={styles.muted}>
-                {order.salesName}
-                {order.place ? ` · ${order.place}` : ""}
-                {order.pin ? ` · Pin ${order.pin}` : ""}
-              </Text>
-              {order.address ? <Text style={styles.muted}>{order.address}</Text> : null}
-              {order.lines && order.lines.length > 0 ? (
-                <Text style={styles.muted}>{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</Text>
-              ) : null}
-              <Text style={styles.salePrice}>{inr(order.total)}</Text>
-              <Text style={styles.muted}>{writtenAt(new Date(order.at).getTime())}</Text>
-            </View>
-          ))
+          shown.map((order) => {
+            const open = openOrderId === order.id;
+            const thumbs = (order.lines ?? []).map(linePhoto).filter((source): source is ImageSourcePropType => Boolean(source)).slice(0, 4);
+            return (
+              <Pressable key={order.id} style={styles.deskOrder} onPress={() => setOpenOrderId(open ? null : order.id)}>
+                <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.lineName}>{order.code ? order.code : order.buyer}</Text>
+                    <Text style={styles.muted}>{order.buyer}{order.shop ? ` · ${order.shop}` : ""}</Text>
+                    <Text style={styles.muted}>
+                      {order.salesName}
+                      {order.place ? ` · ${order.place}` : ""}
+                      {order.pin ? ` · Pin ${order.pin}` : ""}
+                    </Text>
+                    <Text style={styles.muted}>{writtenAt(new Date(order.at).getTime())}</Text>
+                  </View>
+                  {thumbs.length > 0 ? (
+                    <View style={{ flexDirection: "row", gap: 4 }}>
+                      {thumbs.map((source, index) => (
+                        <Image key={index} source={source} style={styles.pingThumb} resizeMode="cover" />
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+                {order.lines && order.lines.length > 0 ? (
+                  <Text style={styles.muted}>{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</Text>
+                ) : null}
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                  <Text style={styles.salePrice}>{inr(order.total)}</Text>
+                  <Text style={styles.muted}>{open ? "Hide" : "Details"}</Text>
+                </View>
+                {open ? (
+                  <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: "#f0e6d6", paddingTop: 8 }}>
+                    {(order.lines ?? []).map((line, index) => {
+                      const photo = linePhoto(line);
+                      return (
+                        <View key={index} style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+                          {photo ? <Image source={photo} style={[styles.pingThumb, { width: 34, height: 44 }]} resizeMode="cover" /> : null}
+                          <Text style={styles.muted}>
+                            {line.name} · {line.qty} × {inr(line.price)} = {inr(line.qty * line.price)}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                    {order.address ? <Text style={styles.muted}>Address: {order.address}</Text> : null}
+                    {order.note ? <Text style={styles.muted}>Note: {order.note}</Text> : null}
+                    <Text style={styles.muted}>Code {order.code ?? order.id}</Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            );
+          })
         )}
       </View>
     );
@@ -2305,10 +2378,17 @@ function DeskHouse({
           <View style={{ gap: 8, marginBottom: 12 }}>
             {pings.map((ping) => {
               const shots = (ping.lines ?? [])
-                .map((line) => library.find((item) => item.id === line.id))
-                .filter((item): item is Shot => Boolean(item));
-              const shown = shots.slice(0, 3);
-              const extra = shots.length - shown.length;
+                .map((line) => {
+                  const found = library.find((item) => item.id === line.id);
+                  if (found) return found.source;
+                  if (line.photo) {
+                    const uri = line.photo.startsWith("http") ? line.photo : `${houseOrigin()}${line.photo}`;
+                    return { uri } as ImageSourcePropType;
+                  }
+                  return null;
+                })
+                .filter((source): source is ImageSourcePropType => Boolean(source))
+                .slice(0, 3);
               return (
                 <Pressable key={ping.id} style={styles.pingCard} onPress={() => go("orders")}>
                   <View style={styles.pingHead}>
@@ -2325,15 +2405,8 @@ function DeskHouse({
                     </Pressable>
                   </View>
                   <View style={styles.pingMeta}>
-                    {shown.map((shot, at) => (
-                      <View key={shot.id}>
-                        <Image source={shot.source} style={[styles.pingThumb, at === 0 && styles.pingThumbBig]} resizeMode="cover" />
-                        {at === 0 && extra > 0 ? (
-                          <View style={styles.pingMore}>
-                            <Text style={styles.pingMoreText}>+{extra}</Text>
-                          </View>
-                        ) : null}
-                      </View>
+                    {shots.map((source, index) => (
+                      <Image key={index} source={source} style={styles.pingThumb} resizeMode="cover" />
                     ))}
                     <View style={{ flex: 1 }}>
                       <Text style={styles.muted} numberOfLines={1}>
@@ -2341,7 +2414,6 @@ function DeskHouse({
                         {ping.shop ? ` · ${ping.shop}` : ""}
                       </Text>
                       <Text style={styles.pingTotal}>{inr(ping.total)}</Text>
-                      <Text style={styles.pingHint}>Tap to open orders</Text>
                     </View>
                   </View>
                 </Pressable>
@@ -2356,8 +2428,8 @@ function DeskHouse({
           const on = tab === item.id && !drilled;
           return (
             <Pressable key={item.id} style={styles.shopTab} onPress={() => go(item.id)}>
-              <Ionicons name={on ? item.icon.replace("-outline", "") as keyof typeof Ionicons.glyphMap : item.icon} size={20} color={on ? "#7a2430" : "#8d736c"} />
-              <Text style={[styles.deskTabText, on && styles.tabOn]} numberOfLines={1}>
+              <Ionicons name={on ? item.icon.replace("-outline", "") as keyof typeof Ionicons.glyphMap : item.icon} size={20} color={on ? item.color : "#8d736c"} />
+              <Text style={[styles.deskTabText, on && { color: item.color }]} numberOfLines={1}>
                 {item.label}
               </Text>
             </Pressable>
@@ -3006,30 +3078,15 @@ const styles = StyleSheet.create({
     gap: 8,
     shadowColor: "#3c1018",
     shadowOpacity: 0.08,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
   pingHead: { flexDirection: "row", alignItems: "center", gap: 6 },
   pingTitle: { flex: 1, color: "#3c2a26", fontWeight: "700", fontSize: 13 },
-  pingMeta: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
-  pingThumb: { width: 56, height: 72, borderRadius: 12, backgroundColor: "#f4efe6", borderWidth: 1, borderColor: "#ead9b8" },
-  pingThumbBig: { width: 76, height: 96 },
-  pingMore: {
-    position: "absolute",
-    right: -6,
-    top: -6,
-    minWidth: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: "#7a2430",
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 5,
-  },
-  pingMoreText: { color: "#f0c869", fontSize: 10, fontWeight: "800" },
+  pingMeta: { flexDirection: "row", alignItems: "center", gap: 10 },
+  pingThumb: { width: 44, height: 56, borderRadius: 10, backgroundColor: "#f4efe6" },
   pingTotal: { color: "#7a2430", fontWeight: "800", fontSize: 15, marginTop: 2 },
-  pingHint: { color: "#a97b2f", fontSize: 11, fontWeight: "600", marginTop: 3 },
   tabOn: { color: "#7a2430" },
   shopBar: {
     position: "absolute",
