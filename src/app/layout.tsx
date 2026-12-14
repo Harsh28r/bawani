@@ -14,7 +14,7 @@ const sans = Outfit({
 });
 
 export const metadata: Metadata = {
-  title: "Sutra — the house on the road",
+  title: "Bhavani — the house on the road",
   description:
     "Super admin and admin upload saree and dress collections. Sales people show them and write the order for the customer in front of them. The floor watches where they are.",
 };

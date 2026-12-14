@@ -30,6 +30,31 @@ import { freshRoute } from "./live";
 
 const STORAGE_KEY = "sutra-house-v1";
 const SESSION_KEY = "sutra-session";
+const SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
+
+function readSession(): string | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    if (!raw.startsWith("{")) return raw;
+    const saved = JSON.parse(raw) as { id?: string; at?: number };
+    if (!saved.id || !saved.at || Date.now() - saved.at > SESSION_TTL) {
+      localStorage.removeItem(SESSION_KEY);
+      return null;
+    }
+    return saved.id;
+  } catch {
+    return null;
+  }
+}
+
+function writeSession(id: string | null) {
+  if (!id) {
+    localStorage.removeItem(SESSION_KEY);
+    return;
+  }
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ id, at: Date.now() }));
+}
 
 const EMPTY: HouseData = {
   people: [],
@@ -208,7 +233,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       dataRef.current = next;
       setData(next);
       persist(next);
-      setSessionId(sessionStorage.getItem(SESSION_KEY));
+      setSessionId(readSession());
     } finally {
       setReady(true);
     }
@@ -310,7 +335,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tray,
       enter: (id) => {
         setSessionId(id);
-        sessionStorage.setItem(SESSION_KEY, id);
+        writeSession(id);
       },
       signIn: (id, pin) => {
         const key = id.trim().toLowerCase();
@@ -318,12 +343,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
         const person = dataRef.current.people.find((item) => item.id.toLowerCase() === key);
         if (!person || person.pin !== code) return { error: "That ID and PIN do not match." };
         setSessionId(person.id);
-        sessionStorage.setItem(SESSION_KEY, person.id);
+        writeSession(person.id);
         return { person };
       },
       leave: () => {
         setSessionId(null);
-        sessionStorage.removeItem(SESSION_KEY);
+        writeSession(null);
         setGps(null);
       },
       addToTray: (productId) => {
@@ -578,7 +603,7 @@ export function useHouse() {
 export function Boot() {
   return (
     <div className="boot">
-      <p>Sutra</p>
+      <p>Bhavani</p>
     </div>
   );
 }

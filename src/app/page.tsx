@@ -26,9 +26,9 @@ export default function Gate() {
   return (
     <main className="gate">
       <section className="gate-story">
-        <p className="gate-kicker">Field house</p>
+        <p className="gate-kicker">Shree Bhavani Sari</p>
         <div>
-          <h1>Sutra</h1>
+          <h1>Bhavani</h1>
           <p>
             Type the login ID you were given, then the PIN. Super admin and admin open the floor.
             Sales opens the showroom.

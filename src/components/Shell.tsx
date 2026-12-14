@@ -62,7 +62,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     if (!session) {
-      sessionStorage.removeItem("sutra-session");
+      localStorage.removeItem("sutra-session");
       if (pathname !== "/") router.replace("/");
       return;
     }
@@ -89,10 +89,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="shell">
       <aside className="nav">
         <Link href={home} className="brand">
-          <Image src="/logo.jpg" alt="Sutra" width={44} height={44} className="brand-logo" />
+          <Image src="/logo.jpg" alt="Bhavani" width={44} height={44} className="brand-logo" />
           <span className="brand-copy">
-            <span>Sutra</span>
-            <small>Field house</small>
+            <span>Bhavani</span>
+            <small>Shree Bhavani Sari</small>
           </span>
         </Link>
         <nav className="nav-links">

@@ -103,7 +103,7 @@ export function Showroom() {
     return (
       <div className="bill-wrap">
         <article className="bill">
-          <p className="eyebrow">Sutra · order slip</p>
+          <p className="eyebrow">Bhavani · order slip</p>
           <h1>{bill.code}</h1>
           <p>
             Written by {sales?.name} for {customer?.shop}

@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { StatusBar } from "expo-status-bar";
 import * as Location from "expo-location";
+import * as FileSystem from "expo-file-system/legacy";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
@@ -128,7 +129,7 @@ function localLibrary(): Shot[] {
       collectionName: collection?.name ?? "House",
       kind: collection?.kind ?? "saree",
       name: item.name,
-      brand: (collection?.kind ?? "saree") === "saree" ? "Bawani" : "",
+      brand: (collection?.kind ?? "saree") === "saree" ? "Bhavani" : "",
       fabric: item.fabric,
       price: item.price,
       mrp: item.mrp,
@@ -187,6 +188,48 @@ export default function App() {
   const [cartFrom, setCartFrom] = useState<Page>("gallery");
   const placeAsked = useRef(false);
   const uploadedMark = useRef("");
+  const sessionBooted = useRef(false);
+  const sessionFile = `${FileSystem.documentDirectory}sutra-session.json`;
+
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        const info = await FileSystem.getInfoAsync(sessionFile);
+        if (info.exists) {
+          const raw = await FileSystem.readAsStringAsync(sessionFile);
+          const saved = JSON.parse(raw) as { person?: Rep; at?: number };
+          if (saved.person && saved.at && Date.now() - saved.at < 30 * 24 * 60 * 60 * 1000) {
+            if (live) {
+              setPerson(saved.person);
+              if (saved.person.role === "sales") setHistory(orderBook.get(saved.person.id) ?? []);
+            }
+          } else {
+            await FileSystem.deleteAsync(sessionFile, { idempotent: true });
+          }
+        }
+      } catch {
+        /* a fresh phone starts signed out */
+      } finally {
+        sessionBooted.current = true;
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!sessionBooted.current) return;
+    void (async () => {
+      try {
+        if (person) await FileSystem.writeAsStringAsync(sessionFile, JSON.stringify({ person, at: Date.now() }));
+        else await FileSystem.deleteAsync(sessionFile, { idempotent: true });
+      } catch {
+        /* the session stays in memory */
+      }
+    })();
+  }, [person]);
 
   async function loadPlace() {
     setLocating(true);
@@ -329,7 +372,7 @@ export default function App() {
             collectionName: categoryName(item.collectionId, item.collectionName),
             kind: item.kind,
             name: item.name,
-            brand: item.brand || (item.kind === "saree" ? "Bawani" : ""),
+            brand: item.brand || (item.kind === "saree" ? "Bhavani" : ""),
             fabric: item.fabric,
             price: item.price,
             mrp: item.mrp,
@@ -607,7 +650,7 @@ export default function App() {
         <ScrollView contentContainerStyle={styles.signScroll} keyboardShouldPersistTaps="handled">
           <Image source={appLogo} style={styles.signLogo} />
           <Text style={styles.signKicker}>The house on the road</Text>
-          <Text style={styles.signHero}>Sutra</Text>
+          <Text style={styles.signHero}>Bhavani</Text>
           <Text style={styles.signCopy}>Sign in with the ID and PIN you were given. Sales opens the shop. Super and admin open the desk.</Text>
           <View style={styles.signCard}>
             <Text style={styles.signLabel}>Login ID</Text>
@@ -691,7 +734,7 @@ export default function App() {
         </View>
         <Text style={styles.kicker}>Order slip</Text>
         <View style={styles.slip}>
-          <Text style={styles.slipBrand}>Sutra</Text>
+          <Text style={styles.slipBrand}>Bhavani</Text>
           <Text style={styles.slipLine}>{person.name} wrote this</Text>
           <Text style={styles.slipLine}>{reading.buyer}</Text>
           {reading.shop ? <Text style={styles.slipLine}>{reading.shop}</Text> : null}
@@ -1241,8 +1284,8 @@ export default function App() {
               <View style={styles.brandLockup}>
                 <Image source={appLogo} style={styles.brandLogo} />
                 <View>
-                  <Text style={styles.shopMark}>Sutra</Text>
-                  <Text style={styles.brandSub}>Field house</Text>
+                  <Text style={styles.shopMark}>Bhavani</Text>
+                  <Text style={styles.brandSub}>Shree Bhavani Sari</Text>
                 </View>
               </View>
               <View style={styles.navyIcons}>
