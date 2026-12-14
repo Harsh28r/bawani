@@ -2306,8 +2306,9 @@ function DeskHouse({
             {pings.map((ping) => {
               const shots = (ping.lines ?? [])
                 .map((line) => library.find((item) => item.id === line.id))
-                .filter((item): item is Shot => Boolean(item))
-                .slice(0, 3);
+                .filter((item): item is Shot => Boolean(item));
+              const shown = shots.slice(0, 3);
+              const extra = shots.length - shown.length;
               return (
                 <Pressable key={ping.id} style={styles.pingCard} onPress={() => go("orders")}>
                   <View style={styles.pingHead}>
@@ -2324,8 +2325,15 @@ function DeskHouse({
                     </Pressable>
                   </View>
                   <View style={styles.pingMeta}>
-                    {shots.map((shot) => (
-                      <Image key={shot.id} source={shot.source} style={styles.pingThumb} resizeMode="cover" />
+                    {shown.map((shot, at) => (
+                      <View key={shot.id}>
+                        <Image source={shot.source} style={[styles.pingThumb, at === 0 && styles.pingThumbBig]} resizeMode="cover" />
+                        {at === 0 && extra > 0 ? (
+                          <View style={styles.pingMore}>
+                            <Text style={styles.pingMoreText}>+{extra}</Text>
+                          </View>
+                        ) : null}
+                      </View>
                     ))}
                     <View style={{ flex: 1 }}>
                       <Text style={styles.muted} numberOfLines={1}>
@@ -2333,6 +2341,7 @@ function DeskHouse({
                         {ping.shop ? ` · ${ping.shop}` : ""}
                       </Text>
                       <Text style={styles.pingTotal}>{inr(ping.total)}</Text>
+                      <Text style={styles.pingHint}>Tap to open orders</Text>
                     </View>
                   </View>
                 </Pressable>
@@ -2991,14 +3000,36 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: "#f0e0c8",
+    borderLeftWidth: 4,
+    borderLeftColor: "#a97b2f",
     padding: 12,
     gap: 8,
+    shadowColor: "#3c1018",
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 3,
   },
   pingHead: { flexDirection: "row", alignItems: "center", gap: 6 },
   pingTitle: { flex: 1, color: "#3c2a26", fontWeight: "700", fontSize: 13 },
-  pingMeta: { flexDirection: "row", alignItems: "center", gap: 10 },
-  pingThumb: { width: 44, height: 56, borderRadius: 10, backgroundColor: "#f4efe6" },
+  pingMeta: { flexDirection: "row", alignItems: "flex-start", gap: 10 },
+  pingThumb: { width: 56, height: 72, borderRadius: 12, backgroundColor: "#f4efe6", borderWidth: 1, borderColor: "#ead9b8" },
+  pingThumbBig: { width: 76, height: 96 },
+  pingMore: {
+    position: "absolute",
+    right: -6,
+    top: -6,
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: "#7a2430",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 5,
+  },
+  pingMoreText: { color: "#f0c869", fontSize: 10, fontWeight: "800" },
   pingTotal: { color: "#7a2430", fontWeight: "800", fontSize: 15, marginTop: 2 },
+  pingHint: { color: "#a97b2f", fontSize: 11, fontWeight: "600", marginTop: 3 },
   tabOn: { color: "#7a2430" },
   shopBar: {
     position: "absolute",
