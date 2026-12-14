@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -20,7 +21,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const house = useHouse();
   const pathname = usePathname();
   const router = useRouter();
-  const { ready, session, leave, resetHouse, receiveFieldOrders } = house;
+  const { ready, session, leave, resetHouse, receiveFieldOrders, products } = house;
   const [alerts, setAlerts] = useState<FieldOrder[]>([]);
   const seen = useRef<Set<string> | null>(null);
   const receiveRef = useRef(receiveFieldOrders);
@@ -88,8 +89,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className="shell">
       <aside className="nav">
         <Link href={home} className="brand">
-          <span>Sutra</span>
-          <small>Field house</small>
+          <Image src="/logo.jpg" alt="Sutra" width={44} height={44} className="brand-logo" />
+          <span className="brand-copy">
+            <span>Sutra</span>
+            <small>Field house</small>
+          </span>
         </Link>
         <nav className="nav-links">
           {links.map((link) => {
@@ -136,6 +140,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   <strong>{order.salesName}</strong> wrote an order for {order.buyer}
                   {order.pin ? ` · Pin ${order.pin}` : ""} · {inr(order.total)}
                 </p>
+                <div className="alert-thumbs">
+                  {order.lines.slice(0, 3).map((line) => {
+                    const product = products.find((item) => item.id === line.id);
+                    return product?.photo ? (
+                      <Image key={`${order.id}-${line.id}`} src={product.photo} alt={line.name} width={40} height={52} unoptimized />
+                    ) : null;
+                  })}
+                </div>
                 <div>
                   <Link href="/orders" onClick={() => setAlerts((current) => current.filter((item) => item.id !== order.id))}>
                     Open

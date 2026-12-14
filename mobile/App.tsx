@@ -19,7 +19,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import appIcon from "./assets/icon.png";
+import appLogo from "./assets/logo.jpg";
 import { Kind, collections, inr, pieces, sales, shops } from "./src/catalog";
 import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, type HouseCategory, type HouseSection } from "./src/house";
 import { saveClothPhotos, shareOnWhatsApp } from "./src/cloth-files";
@@ -601,8 +601,11 @@ export default function App() {
     return (
       <View style={styles.sign}>
         <StatusBar style="dark" />
+        <View style={[styles.signBlob, styles.signBlobA]} pointerEvents="none" />
+        <View style={[styles.signBlob, styles.signBlobB]} pointerEvents="none" />
+        <View style={[styles.signBlob, styles.signBlobC]} pointerEvents="none" />
         <ScrollView contentContainerStyle={styles.signScroll} keyboardShouldPersistTaps="handled">
-          <Image source={appIcon} style={styles.signLogo} />
+          <Image source={appLogo} style={styles.signLogo} />
           <Text style={styles.signKicker}>The house on the road</Text>
           <Text style={styles.signHero}>Sutra</Text>
           <Text style={styles.signCopy}>Sign in with the ID and PIN you were given. Sales opens the shop. Super and admin open the desk.</Text>
@@ -1236,7 +1239,7 @@ export default function App() {
           <View>
             <View style={styles.navyBar}>
               <View style={styles.brandLockup}>
-                <Image source={appIcon} style={styles.brandLogo} />
+                <Image source={appLogo} style={styles.brandLogo} />
                 <View>
                   <Text style={styles.shopMark}>Sutra</Text>
                   <Text style={styles.brandSub}>Field house</Text>
@@ -1670,7 +1673,23 @@ function DeskHouse({
   const [secRows, setSecRows] = useState<HouseSection[] | null>(null);
   const [secNote, setSecNote] = useState<string | null>(null);
   const [secSaving, setSecSaving] = useState(false);
+  const [pings, setPings] = useState<DeskOrder[]>([]);
+  const seenOrders = useRef<Set<string> | null>(null);
   const cardWidth = (width - 18 * 2 - 10) / 2;
+
+  useEffect(() => {
+    if (seenOrders.current === null) {
+      if (orders.length === 0) return;
+      seenOrders.current = new Set(orders.map((order) => order.id));
+      return;
+    }
+    const fresh = orders.filter((order) => !seenOrders.current!.has(order.id));
+    if (fresh.length === 0) return;
+    fresh.forEach((order) => seenOrders.current!.add(order.id));
+    setPings((current) =>
+      [...fresh].reverse().concat(current).filter((order, index, all) => all.findIndex((item) => item.id === order.id) === index).slice(0, 5),
+    );
+  }, [orders]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -2200,11 +2219,60 @@ function DeskHouse({
             </>
           )}
         </View>
-        <Pressable onPress={onOut} hitSlop={8}>
-          <Text style={styles.wishCount}>Out</Text>
-        </Pressable>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <Pressable style={styles.iconBtn} onPress={() => go("orders")} hitSlop={8}>
+            <Ionicons name={pings.length > 0 ? "notifications" : "notifications-outline"} size={18} color="#7a2430" />
+            {pings.length > 0 ? (
+              <View style={styles.badge}>
+                <Text style={styles.badgeText}>{pings.length}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+          <Pressable onPress={onOut} hitSlop={8}>
+            <Text style={styles.wishCount}>Out</Text>
+          </Pressable>
+        </View>
       </View>
       <ScrollView style={styles.fill} contentContainerStyle={styles.deskPad}>
+        {pings.length > 0 ? (
+          <View style={{ gap: 8, marginBottom: 12 }}>
+            {pings.map((ping) => {
+              const shots = (ping.lines ?? [])
+                .map((line) => library.find((item) => item.id === line.id))
+                .filter((item): item is Shot => Boolean(item))
+                .slice(0, 3);
+              return (
+                <Pressable key={ping.id} style={styles.pingCard} onPress={() => go("orders")}>
+                  <View style={styles.pingHead}>
+                    <Ionicons name="notifications" size={14} color="#a97b2f" />
+                    <Text style={styles.pingTitle} numberOfLines={1}>
+                      New order · {ping.buyer}
+                    </Text>
+                    <Pressable
+                      onPress={() => setPings((current) => current.filter((item) => item.id !== ping.id))}
+                      hitSlop={10}
+                      style={{ marginLeft: "auto" }}
+                    >
+                      <Ionicons name="close" size={16} color="#8d736c" />
+                    </Pressable>
+                  </View>
+                  <View style={styles.pingMeta}>
+                    {shots.map((shot) => (
+                      <Image key={shot.id} source={shot.source} style={styles.pingThumb} resizeMode="cover" />
+                    ))}
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.muted} numberOfLines={1}>
+                        {ping.salesName}
+                        {ping.shop ? ` · ${ping.shop}` : ""}
+                      </Text>
+                      <Text style={styles.pingTotal}>{inr(ping.total)}</Text>
+                    </View>
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
         {body}
       </ScrollView>
       <View style={styles.shopBar}>
@@ -2472,8 +2540,12 @@ function Field({
 
 const styles = StyleSheet.create({
   sign: { flex: 1, backgroundColor: "#f6f1eb" },
+  signBlob: { position: "absolute", borderRadius: 999 },
+  signBlobA: { width: 260, height: 260, top: -80, right: -90, backgroundColor: "#7a2430", opacity: 0.1 },
+  signBlobB: { width: 200, height: 200, bottom: 120, left: -80, backgroundColor: "#a97b2f", opacity: 0.14 },
+  signBlobC: { width: 140, height: 140, top: "38%", right: 30, backgroundColor: "#c98a4b", opacity: 0.1 },
   signScroll: { paddingTop: 56, paddingHorizontal: 22, paddingBottom: 40 },
-  signLogo: { width: 84, height: 84, borderRadius: 24, marginBottom: 20, alignSelf: "center" },
+  signLogo: { width: 96, height: 96, borderRadius: 28, marginBottom: 20, alignSelf: "center", borderWidth: 2, borderColor: "#eadfd0", backgroundColor: "#fff" },
   signKicker: { color: "#a97b2f", letterSpacing: 3, textTransform: "uppercase", fontSize: 11, fontWeight: "700" },
   signHero: { fontFamily: serif, fontStyle: "italic", color: "#7a2430", fontSize: 58, marginTop: 2 },
   signCopy: { color: "#6d6258", fontSize: 16, lineHeight: 23, marginTop: 8, marginBottom: 22, maxWidth: 360 },
@@ -2841,6 +2913,19 @@ const styles = StyleSheet.create({
   },
   trendFlagText: { color: "#a97b2f", fontSize: 10, fontWeight: "700" },
   trendRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10, paddingVertical: 4 },
+  pingCard: {
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#f0e0c8",
+    padding: 12,
+    gap: 8,
+  },
+  pingHead: { flexDirection: "row", alignItems: "center", gap: 6 },
+  pingTitle: { flex: 1, color: "#3c2a26", fontWeight: "700", fontSize: 13 },
+  pingMeta: { flexDirection: "row", alignItems: "center", gap: 10 },
+  pingThumb: { width: 44, height: 56, borderRadius: 10, backgroundColor: "#f4efe6" },
+  pingTotal: { color: "#7a2430", fontWeight: "800", fontSize: 15, marginTop: 2 },
   tabOn: { color: "#7a2430" },
   shopBar: {
     position: "absolute",

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { MapSlot } from "@/components/MapSlot";
 import { ago, inr, isToday, kmBetween, lineTotal, modeLabel, pinColor } from "@/lib/format";
 import { SURAT } from "@/lib/live";
@@ -130,6 +130,36 @@ export function FloorView() {
     return rank[a.mode] - rank[b.mode];
   });
   const far = pings.find((ping) => ping.live && kmBetween(ping, SURAT) > 40);
+  const monthBuckets = useMemo(() => {
+    const now = new Date();
+    const buckets = Array.from({ length: 6 }, (_, index) => {
+      const date = new Date(now.getFullYear(), now.getMonth() - (5 - index), 1);
+      return {
+        key: `${date.getFullYear()}-${date.getMonth()}`,
+        label: date.toLocaleDateString("en-IN", { month: "short" }),
+        year: date.getFullYear(),
+        qty: 0,
+      };
+    });
+    for (const order of orders) {
+      const at = new Date(order.at);
+      const bucket = buckets.find((item) => item.key === `${at.getFullYear()}-${at.getMonth()}`);
+      if (bucket) bucket.qty += order.lines.reduce((sum, line) => sum + line.qty, 0);
+    }
+    return buckets;
+  }, [orders]);
+  const monthPeak = Math.max(...monthBuckets.map((bucket) => bucket.qty), 1);
+  const topPieces = useMemo(() => {
+    const tally = new Map<string, number>();
+    for (const order of orders) {
+      for (const line of order.lines) tally.set(line.name, (tally.get(line.name) ?? 0) + line.qty);
+    }
+    return [...tally.entries()]
+      .map(([name, qty]) => ({ name, qty }))
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 8);
+  }, [orders]);
+  const piecePeak = Math.max(...topPieces.map((piece) => piece.qty), 1);
   const clock = now
     ? new Date(now).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })
     : "";
@@ -265,6 +295,53 @@ export function FloorView() {
             .map(([label, value]) => ({ label, value }))
             .sort((a, b) => b.value - a.value)}
         />
+      </section>
+      <section className="charts">
+        <article className="chart">
+          <p className="eyebrow">Pieces sold · last 6 months</p>
+          {monthBuckets.every((bucket) => bucket.qty === 0) ? (
+            <p className="empty">The graph fills when an order is written.</p>
+          ) : null}
+          <div className="chart-plot" role="img" aria-label={monthBuckets.map((bucket) => `${bucket.label} ${bucket.qty} pieces`).join(", ")}>
+            {monthBuckets.map((bucket, index) => (
+              <div key={bucket.key} className="chart-col">
+                <b>{bucket.qty > 0 ? bucket.qty : ""}</b>
+                <span className="chart-stem">
+                  <i
+                    className="chart-bar"
+                    style={{
+                      height: `${Math.max(bucket.qty > 0 ? 6 : 0, (bucket.qty / monthPeak) * 100)}%`,
+                      background: index === monthBuckets.length - 1 ? "var(--maroon)" : index % 2 === 0 ? "var(--leaf)" : "var(--gold)",
+                    }}
+                  />
+                </span>
+                <span>
+                  {bucket.label}
+                  {bucket.year !== new Date().getFullYear() ? ` '${String(bucket.year).slice(2)}` : ""}
+                </span>
+              </div>
+            ))}
+          </div>
+        </article>
+        <article className="chart">
+          <p className="eyebrow">Most sold pieces</p>
+          {topPieces.length === 0 ? <p className="empty">No piece has sold yet.</p> : null}
+          <ol className="rank">
+            {topPieces.map((piece, index) => (
+              <li key={piece.name}>
+                <b className={index < 3 ? "rank-top" : ""}>{index + 1}</b>
+                <span>
+                  <strong>{piece.name}</strong>
+                  <small>{piece.qty} {piece.qty === 1 ? "piece" : "pieces"} sold</small>
+                </span>
+                <i className="rank-track" aria-hidden="true">
+                  <i style={{ width: `${Math.max(6, (piece.qty / piecePeak) * 100)}%` }} />
+                </i>
+                <em>×{piece.qty}</em>
+              </li>
+            ))}
+          </ol>
+        </article>
       </section>
       <section className="slip-wrap">
         <p className="eyebrow">Written today</p>
