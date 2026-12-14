@@ -144,6 +144,7 @@ function localLibrary(): Shot[] {
 export default function App() {
   const { width, height } = useWindowDimensions();
   const [person, setPerson] = useState<Rep | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
   const [profilePhone, setProfilePhone] = useState("");
   const [profileArea, setProfileArea] = useState("");
   const [profileNote, setProfileNote] = useState<string | null>(null);
@@ -212,6 +213,7 @@ export default function App() {
         /* a fresh phone starts signed out */
       } finally {
         sessionBooted.current = true;
+        if (live) setSessionReady(true);
       }
     })();
     return () => {
@@ -638,6 +640,16 @@ export default function App() {
     setHistory(orderBook.get(remote.id) ?? []);
     setPlace(remote.area);
     setSignError(null);
+  }
+
+  if (!sessionReady) {
+    return (
+      <View style={[styles.sign, { alignItems: "center", justifyContent: "center" }]}>
+        <StatusBar style="dark" />
+        <Image source={appLogo} style={styles.signLogo} />
+        <Text style={styles.signKicker}>Shree Bhavani Sari</Text>
+      </View>
+    );
   }
 
   if (!person) {
@@ -1168,7 +1180,7 @@ export default function App() {
               <Text style={styles.fact}>{shot.stock} in stock</Text>
               {shot.photos.length > 1 ? <Text style={styles.fact}>{shot.photos.length} photos</Text> : null}
             </View>
-            <ClothActions sources={shot.photos} name={shot.name} index={at} />
+            <ClothActions sources={shot.photos} name={shot.name} />
             {others.length > 0 ? (
               <View>
                 <Text style={styles.moreLabel}>More in {shot.collectionName}</Text>
@@ -1593,19 +1605,18 @@ function sameDay(at: string) {
   return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
 }
 
-function ClothActions({ sources, name, index }: { sources: ImageSourcePropType[]; name: string; index: number }) {
+function ClothActions({ sources, name }: { sources: ImageSourcePropType[]; name: string }) {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const photo = sources[index] ?? sources[0];
 
   async function share() {
-    if (!photo || busy) return;
+    if (busy || sources.length === 0) return;
     setBusy(true);
     setNote(null);
     try {
-      await shareOnWhatsApp(photo, name);
+      await shareOnWhatsApp(sources, name);
     } catch (error) {
-      setNote(error instanceof Error ? error.message : "Could not share this photo.");
+      setNote(error instanceof Error ? error.message : "Could not share these photos.");
     } finally {
       setBusy(false);
     }
@@ -1634,7 +1645,7 @@ function ClothActions({ sources, name, index }: { sources: ImageSourcePropType[]
             <Ionicons name="logo-whatsapp" size={22} color="#fff" />
           </View>
           <Text style={styles.actionLabel}>WhatsApp</Text>
-          <Text style={styles.actionHint}>This photo</Text>
+          <Text style={styles.actionHint}>{sources.length === 1 ? "This photo" : `All ${sources.length} photos`}</Text>
         </Pressable>
         <View style={styles.actionSplit} />
         <Pressable style={styles.actionItem} onPress={() => void save()} disabled={busy}>
@@ -1882,7 +1893,7 @@ function DeskHouse({
           {piece.held ? "Red. This cloth is on hold. Sales will not see it." : "Green. Sales can see this and sell it."}
         </Text>
         <HoldSignal held={piece.held} onHold={(held) => onHold(piece.id, held)} />
-        {role === "admin" ? <ClothActions sources={piece.photos.length ? piece.photos : [piece.source]} name={piece.name} index={0} /> : null}
+        {role === "admin" ? <ClothActions sources={piece.photos.length ? piece.photos : [piece.source]} name={piece.name} /> : null}
         <Pressable style={styles.menuRow} onPress={() => openCollection(piece.collectionId)}>
           <Text style={styles.menuText}>Open {piece.collectionName}</Text>
           <Text style={styles.menuGo}>Collection</Text>

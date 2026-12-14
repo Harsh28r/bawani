@@ -23,14 +23,17 @@ async function localFile(source: ImageSourcePropType, name: string) {
   return File.downloadFileAsync(uri, dest);
 }
 
-export async function shareOnWhatsApp(source: ImageSourcePropType, name: string) {
-  const file = await localFile(source, name);
+export async function shareOnWhatsApp(sources: ImageSourcePropType[], name: string) {
+  if (sources.length === 0) throw new Error("This cloth has no photo.");
   if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing is not available on this phone.");
-  await Sharing.shareAsync(file.uri, {
-    mimeType: "image/jpeg",
-    UTI: "public.jpeg",
-    dialogTitle: "WhatsApp",
-  });
+  for (let index = 0; index < sources.length; index += 1) {
+    const file = await localFile(sources[index], `${fileName(name)}-${index + 1}`);
+    await Sharing.shareAsync(file.uri, {
+      mimeType: "image/jpeg",
+      UTI: "public.jpeg",
+      dialogTitle: "WhatsApp",
+    });
+  }
 }
 
 export async function saveClothPhotos(sources: ImageSourcePropType[], name: string) {
