@@ -353,7 +353,7 @@ export default function App() {
     };
   }, []);
 
-  const shelf = person?.role === "sales" ? library.filter((item) => !item.held) : library;
+  const shelf = person?.role === "sales" ? library.filter((item) => !item.held && item.stock > 0) : library;
 
   const albums = useMemo(() => {
     const rows = remoteCategories.map((item) => ({
@@ -1235,7 +1235,13 @@ export default function App() {
         ListHeaderComponent={
           <View>
             <View style={styles.navyBar}>
-              <Text style={styles.shopMark}>Sutra</Text>
+              <View style={styles.brandLockup}>
+                <Image source={appIcon} style={styles.brandLogo} />
+                <View>
+                  <Text style={styles.shopMark}>Sutra</Text>
+                  <Text style={styles.brandSub}>Field house</Text>
+                </View>
+              </View>
               <View style={styles.navyIcons}>
                 <Pressable onPress={() => setPage("wishlist")} hitSlop={8} style={styles.iconBtn}>
                   <Ionicons name={wishCount > 0 ? "heart" : "heart-outline"} size={20} color="#7a2430" />
@@ -2385,7 +2391,7 @@ function ClothCard({
   onLess: () => void;
 }) {
   const off = item.mrp > item.price ? Math.round((1 - item.price / item.mrp) * 100) : 0;
-  const photoHeight = Math.round(tile * 1.22);
+  const photoHeight = Math.round(tile * 1.34);
   return (
     <View style={[styles.dealCard, { width: tile }]}>
       <View style={[styles.tile, { height: photoHeight }]}>
@@ -2396,6 +2402,7 @@ function ClothCard({
             style={StyleSheet.absoluteFill}
           />
         </Pressable>
+        <View style={styles.tileFade} pointerEvents="none" />
         {off > 0 ? (
           <View style={styles.offBadge}>
             <Text style={styles.offBadgeText}>{off}% OFF</Text>
@@ -2404,6 +2411,21 @@ function ClothCard({
         <Pressable style={[styles.tileHeart, saved && styles.tileHeartOn]} onPress={onWish}>
           <Ionicons name={saved ? "heart" : "heart-outline"} size={16} color={saved ? "#fff" : "#3c2a26"} />
         </Pressable>
+        {qty > 0 ? (
+          <View style={styles.tileQty}>
+            <Pressable style={styles.tileQtyHit} onPress={onLess} hitSlop={6}>
+              <Ionicons name="remove" size={15} color="#fff" />
+            </Pressable>
+            <Text style={styles.tileQtyNum}>{qty}</Text>
+            <Pressable style={styles.tileQtyHit} onPress={onAdd} hitSlop={6}>
+              <Ionicons name="add" size={17} color="#fff" />
+            </Pressable>
+          </View>
+        ) : (
+          <Pressable style={styles.tileAdd} onPress={onAdd}>
+            <Ionicons name="add" size={20} color="#fff" />
+          </Pressable>
+        )}
       </View>
       <View style={styles.dealBody}>
         <Pressable onPress={onOpen}>
@@ -2415,22 +2437,6 @@ function ClothCard({
             {off > 0 ? <Text style={styles.mrpPrice}> {inr(item.mrp)}</Text> : null}
           </Text>
         </Pressable>
-        {qty > 0 ? (
-          <View style={styles.qtyRow}>
-            <Pressable style={styles.qtyHit} onPress={onLess} hitSlop={6}>
-              <Ionicons name="remove" size={16} color="#fff" />
-            </Pressable>
-            <Text style={styles.qtyNum}>{qty}</Text>
-            <Pressable style={styles.qtyHit} onPress={onAdd} hitSlop={6}>
-              <Ionicons name="add" size={18} color="#fff" />
-            </Pressable>
-          </View>
-        ) : (
-          <Pressable style={styles.addBtn} onPress={onAdd}>
-            <Ionicons name="bag-add-outline" size={13} color="#fff" />
-            <Text style={styles.addBtnText}>Add</Text>
-          </Pressable>
-        )}
       </View>
     </View>
   );
@@ -2707,7 +2713,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 3,
   },
   badgeText: { color: "#fff", fontSize: 10, fontWeight: "700" },
-  shopMark: { fontFamily: serif, fontSize: 34, color: "#7a2430", fontStyle: "italic" },
+  shopMark: { fontFamily: serif, fontSize: 30, color: "#7a2430", fontStyle: "italic", lineHeight: 30 },
+  brandLockup: { flexDirection: "row", alignItems: "center", gap: 10 },
+  brandLogo: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, borderColor: "#eadfd0" },
+  brandSub: { color: "#8d736c", fontSize: 10, letterSpacing: 1.6, textTransform: "uppercase", marginTop: 1 },
   wishTitle: { fontFamily: serif, fontSize: 26, color: "#7a2430" },
   wishCount: { color: "#7a2430", fontSize: 16, fontWeight: "700", width: 38, textAlign: "center" },
   wishEmpty: { paddingHorizontal: 28, paddingTop: 48, alignItems: "center", gap: 10 },
@@ -2927,6 +2936,48 @@ const styles = StyleSheet.create({
   },
   tileHeartOn: { backgroundColor: "#7a2430" },
   tileHeartMark: { fontSize: 16, color: "#111111" },
+  tileFade: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 64,
+    backgroundColor: "rgba(28,10,14,0.16)",
+  },
+  tileAdd: {
+    position: "absolute",
+    right: 10,
+    bottom: 10,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "#7a2430",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  tileQty: {
+    position: "absolute",
+    right: 8,
+    bottom: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#7a2430",
+    borderRadius: 19,
+    paddingHorizontal: 4,
+    height: 38,
+    shadowColor: "#000",
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  tileQtyHit: { width: 30, height: 38, alignItems: "center", justifyContent: "center" },
+  tileQtyNum: { color: "#fff", fontSize: 14, fontWeight: "800", minWidth: 16, textAlign: "center" },
   heartOn: { color: "#7a2430" },
   tileName: { color: "#33201f", fontSize: 13, lineHeight: 17, paddingHorizontal: 2, paddingTop: 8, minHeight: 34 },
   brandLine: { color: "#a97b2f", fontSize: 12, letterSpacing: 1.4, textTransform: "uppercase" },
