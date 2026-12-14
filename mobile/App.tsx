@@ -1272,6 +1272,97 @@ export default function App() {
   const sareeCover = shelf.find((item) => item.kind === "saree") ?? null;
   const dressCover = shelf.find((item) => item.kind === "dress") ?? null;
 
+  const sectionBand = (section: HouseSection, index: number) => {
+    const shots = shelf
+      .filter((item) => item.collectionId === section.collectionId)
+      .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
+    if (shots.length === 0) return null;
+    const layout = index % 3;
+    const tileW = (width - 42) / 2;
+    return (
+      <View key={section.id}>
+        <View style={styles.titleRow}>
+          <View style={styles.titleRule} />
+          <Text style={styles.blockTitle}>{section.title}</Text>
+          <View style={styles.titleRule} />
+        </View>
+        {layout === 0 ? (
+          <>
+            <Pressable style={styles.banner} onPress={() => showSection(section)}>
+              <Image
+                source={shots[0].source}
+                resizeMode={shots[0].id.startsWith("u") ? "contain" : "cover"}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.bannerScrim} />
+              <View style={styles.bannerGlow} />
+              <View style={styles.bannerCopy}>
+                <Text style={styles.bannerTitle}>{section.title}</Text>
+                <View style={styles.shopNowPill}>
+                  <Text style={styles.shopNowText}>Shop now</Text>
+                </View>
+              </View>
+            </Pressable>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dealRail}>
+              {shots.slice(0, 8).map((shot) => (
+                <ClothCard
+                  key={shot.id}
+                  item={shot}
+                  tile={deal}
+                  saved={Boolean(wish[shot.id])}
+                  qty={tray[shot.id] ?? 0}
+                  onLess={() => setQty(shot.id, (tray[shot.id] ?? 0) - 1)}
+                  onOpen={() => openShot(shot)}
+                  onWish={() => toggleWish(shot.id)}
+                  onAdd={() => add(shot.id)}
+                />
+              ))}
+            </ScrollView>
+          </>
+        ) : layout === 2 && shots.length >= 3 ? (
+          <View style={styles.mosaic}>
+            <Pressable style={styles.mosaicBig} onPress={() => openShot(shots[0])}>
+              <Image source={shots[0].source} resizeMode="cover" style={StyleSheet.absoluteFill} />
+              <Text style={styles.mosaicLabel}>{shots[0].collectionName}</Text>
+            </Pressable>
+            <View style={styles.mosaicSide}>
+              {shots.slice(1, 3).map((shot) => (
+                <Pressable key={shot.id} style={styles.mosaicSmall} onPress={() => openShot(shot)}>
+                  <Image source={shot.source} resizeMode="cover" style={StyleSheet.absoluteFill} />
+                  <Text style={styles.mosaicLabel}>{shot.name}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ) : (
+          <View style={styles.quad}>
+            {shots.slice(0, 4).map((shot) => (
+              <Pressable key={shot.id} style={[styles.quadTile, { width: tileW, height: tileW }]} onPress={() => openShot(shot)}>
+                <Image source={shot.source} resizeMode="cover" style={StyleSheet.absoluteFill} />
+                <View style={styles.quadChip}>
+                  <Text style={styles.quadLabel} numberOfLines={1}>
+                    {shot.name}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        )}
+        <Pressable style={styles.viewAll} onPress={() => showSection(section)}>
+          <Text style={styles.viewAllText}>View all</Text>
+          <Ionicons name="arrow-forward" size={16} color="#7a2430" />
+        </Pressable>
+      </View>
+    );
+  };
+
+  const trendSections = (() => {
+    const flagged = homeSections.filter((item) => item.trending);
+    if (flagged.length > 0) return flagged;
+    const guess = homeSections.find((item) => /trend/i.test(item.title)) ?? homeSections[1] ?? homeSections[0];
+    return guess ? [guess] : [];
+  })();
+
   return (
     <View style={styles.store}>
       <StatusBar style="dark" />
@@ -1336,11 +1427,11 @@ export default function App() {
               <>
                 <View style={styles.kindRow}>
                   {[
-                    { label: "SAREES", kind: "saree" as const, cover: sareeCover },
-                    { label: "DRESSES", kind: "dress" as const, cover: dressCover },
+                    { label: "SAREES", kind: "saree" as const, cover: sareeCover, tint: "#f6e7d2" },
+                    { label: "DRESSES", kind: "dress" as const, cover: dressCover, tint: "#f4e3ec" },
                   ].map((entry) => (
                     <Pressable key={entry.kind} style={styles.kindCard} onPress={() => openKind(entry.kind)}>
-                      <View style={styles.kindPhoto}>
+                      <View style={[styles.kindPhoto, { backgroundColor: entry.tint }]}>
                         {entry.cover ? (
                           <Image source={entry.cover.source} resizeMode="cover" style={StyleSheet.absoluteFill} />
                         ) : null}
@@ -1352,7 +1443,9 @@ export default function App() {
                 </View>
                 <Text style={styles.railLabel}>Categories</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.albums}>
-                  {albums.map((album) => (
+                  {albums.map((album, at) => {
+                    const ring = ["#7a2430", "#a97b2f", "#3f6b4f", "#3d5a80", "#8a4b6b", "#b5651d"][at % 6];
+                    return (
                     <Pressable
                       key={album.id}
                       onPress={() => {
@@ -1364,108 +1457,35 @@ export default function App() {
                       }}
                     >
                       {album.cover ? (
-                        <View style={styles.album}>
+                        <View style={[styles.album, { borderColor: ring }]}>
                           <Image source={album.cover.source} resizeMode="cover" style={styles.albumPhoto} />
                         </View>
                       ) : (
-                        <View style={[styles.album, { backgroundColor: album.ground }]} />
+                        <View style={[styles.album, { backgroundColor: album.ground, borderColor: ring }]} />
                       )}
                       <Text style={styles.albumName} numberOfLines={2}>
                         {album.name}
                       </Text>
                     </Pressable>
-                  ))}
+                    );
+                  })}
                 </ScrollView>
-                {homeSections.map((section, index) => {
-                  const shots = shelf
-                    .filter((item) => item.collectionId === section.collectionId)
-                    .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
-                  if (shots.length === 0) return null;
-                  const layout = index % 3;
-                  const tileW = (width - 42) / 2;
-                  return (
-                    <View key={section.id}>
-                      <View style={styles.titleRow}>
-                        <View style={styles.titleRule} />
-                        <Text style={styles.blockTitle}>{section.title}</Text>
-                        <View style={styles.titleRule} />
-                      </View>
-                      {shots.length === 0 ? (
-                        <Text style={styles.emptyAlbum}>Nothing in this section yet. Upload cloth into it from the computer.</Text>
-                      ) : layout === 0 ? (
-                        <>
-                          <Pressable style={styles.banner} onPress={() => showSection(section)}>
-                            <Image
-                              source={shots[0].source}
-                              resizeMode={shots[0].id.startsWith("u") ? "contain" : "cover"}
-                              style={StyleSheet.absoluteFill}
-                            />
-                            <View style={styles.bannerScrim} />
-                            <View style={styles.bannerCopy}>
-                              <Text style={styles.bannerTitle}>{section.title}</Text>
-                              <View style={styles.shopNowPill}>
-                                <Text style={styles.shopNowText}>Shop now</Text>
-                              </View>
-                            </View>
-                          </Pressable>
-                          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dealRail}>
-                            {shots.slice(0, 8).map((shot) => (
-                              <ClothCard
-                                key={shot.id}
-                                item={shot}
-                                tile={deal}
-                                saved={Boolean(wish[shot.id])}
-                                qty={tray[shot.id] ?? 0}
-                                onLess={() => setQty(shot.id, (tray[shot.id] ?? 0) - 1)}
-                                onOpen={() => openShot(shot)}
-                                onWish={() => toggleWish(shot.id)}
-                                onAdd={() => add(shot.id)}
-                              />
-                            ))}
-                          </ScrollView>
-                        </>
-                      ) : layout === 2 && shots.length >= 3 ? (
-                        <View style={styles.mosaic}>
-                          <Pressable style={styles.mosaicBig} onPress={() => openShot(shots[0])}>
-                            <Image source={shots[0].source} resizeMode="cover" style={StyleSheet.absoluteFill} />
-                            <Text style={styles.mosaicLabel}>{shots[0].collectionName}</Text>
-                          </Pressable>
-                          <View style={styles.mosaicSide}>
-                            {shots.slice(1, 3).map((shot) => (
-                              <Pressable key={shot.id} style={styles.mosaicSmall} onPress={() => openShot(shot)}>
-                                <Image source={shot.source} resizeMode="cover" style={StyleSheet.absoluteFill} />
-                                <Text style={styles.mosaicLabel}>{shot.name}</Text>
-                              </Pressable>
-                            ))}
-                          </View>
-                        </View>
-                      ) : (
-                        <View style={styles.quad}>
-                          {shots.slice(0, 4).map((shot) => (
-                            <Pressable key={shot.id} style={[styles.quadTile, { width: tileW, height: tileW }]} onPress={() => openShot(shot)}>
-                              <Image source={shot.source} resizeMode="cover" style={StyleSheet.absoluteFill} />
-                              <View style={styles.quadChip}>
-                                <Text style={styles.quadLabel} numberOfLines={1}>
-                                  {shot.name}
-                                </Text>
-                              </View>
-                            </Pressable>
-                          ))}
-                        </View>
-                      )}
-                      <Pressable style={styles.viewAll} onPress={() => showSection(section)}>
-                        <Text style={styles.viewAllText}>View all</Text>
-                        <Ionicons name="arrow-forward" size={16} color="#7a2430" />
-                      </Pressable>
-                    </View>
-                  );
-                })}
+                {homeSections.map((section, index) => sectionBand(section, index))}
               </>
             ) : bandsOpen ? (
+              bandFilter === "trending" ? (
+                <>
+                  <View style={styles.titleRow}>
+                    <View style={styles.titleRule} />
+                    <Text style={styles.blockTitle}>Trending now</Text>
+                    <View style={styles.titleRule} />
+                  </View>
+                  {trendSections.map((section, index) => sectionBand(section, index))}
+                </>
+              ) : (
               <>
-                <Text style={styles.railLabel}>{bandFilter === "trending" ? "Trending collections" : "Collections"}</Text>
+                <Text style={styles.railLabel}>Collections</Text>
                 {homeSections
-                  .filter((section) => bandFilter === "all" || section.trending)
                   .map((section) => {
                   const shots = shelf
                     .filter((item) => item.collectionId === section.collectionId)
@@ -1491,7 +1511,7 @@ export default function App() {
                       </View>
                       {section.trending ? (
                         <View style={styles.trendFlag}>
-                          <Ionicons name="flame" size={11} color="#a97b2f" />
+                          <Ionicons name="flame" size={11} color="#f0c869" />
                           <Text style={styles.trendFlagText}>Trending</Text>
                         </View>
                       ) : null}
@@ -1500,6 +1520,7 @@ export default function App() {
                   );
                 })}
               </>
+              )
             ) : (
               <View style={styles.titleRow}>
                 <View style={styles.titleRule} />
@@ -1561,18 +1582,10 @@ export default function App() {
         <Pressable
           style={styles.shopTab}
           onPress={() => {
-            const flagged = homeSections.filter((item) => item.trending);
-            if (flagged.length === 1) {
-              showSection(flagged[0]);
-            } else if (flagged.length > 1) {
-              setOnHome(false);
-              setBandsOpen(true);
-              setBandFilter("trending");
-              setQuery("");
-            } else {
-              const trend = homeSections.find((item) => /trend/i.test(item.title)) ?? homeSections[1] ?? homeSections[0];
-              if (trend) showSection(trend);
-            }
+            setOnHome(false);
+            setBandsOpen(true);
+            setBandFilter("trending");
+            setQuery("");
           }}
         >
           <Ionicons name="flame-outline" size={22} color="#8d736c" />
@@ -2883,7 +2896,7 @@ const styles = StyleSheet.create({
   },
   shopProfileText: { fontSize: 14, fontWeight: "700", color: "#111111" },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 28, marginBottom: 14, paddingHorizontal: 18 },
-  titleRule: { flex: 1, height: 1, backgroundColor: "#e4d5cc" },
+  titleRule: { flex: 1, height: 1, backgroundColor: "#e8c87a" },
   blockTitle: {
     textAlign: "center",
     color: "#7a2430",
@@ -2898,17 +2911,18 @@ const styles = StyleSheet.create({
   kindLabel: { position: "absolute", left: 10, right: 10, bottom: 14, textAlign: "center", fontSize: 14, fontWeight: "800", letterSpacing: 2.2, color: "#fff" },
   banner: { marginHorizontal: 18, height: 244, borderRadius: 24, overflow: "hidden", backgroundColor: "#4a1c18" },
   bannerScrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 110, backgroundColor: "rgba(40,12,16,0.38)" },
+  bannerGlow: { position: "absolute", top: -70, right: -30, width: 210, height: 210, borderRadius: 105, backgroundColor: "rgba(233,196,106,0.28)" },
   bannerCopy: { position: "absolute", left: 16, right: 16, bottom: 16 },
   bannerTitle: { color: "#fff", fontFamily: serif, fontSize: 28 },
   shopNowPill: {
     marginTop: 8,
     alignSelf: "flex-start",
-    backgroundColor: "#fff",
+    backgroundColor: "#a97b2f",
     borderRadius: 20,
     paddingHorizontal: 14,
     paddingVertical: 7,
   },
-  shopNowText: { color: "#7a2430", fontSize: 13, fontWeight: "700" },
+  shopNowText: { color: "#fff", fontSize: 13, fontWeight: "700" },
   dealRail: { paddingHorizontal: 16, gap: 12, paddingTop: 14 },
   mosaic: { flexDirection: "row", gap: 10, paddingHorizontal: 16, height: 292 },
   mosaicBig: { flex: 1.15, borderRadius: 16, overflow: "hidden", backgroundColor: "#f6efe8" },
@@ -2951,8 +2965,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#f0e6d6",
     padding: 10,
+    shadowColor: "#3c1018",
+    shadowOpacity: 0.07,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 2,
   },
-  bandCover: { width: 64, height: 64, borderRadius: 14, overflow: "hidden", backgroundColor: "#f4efe6" },
+  bandCover: { width: 64, height: 64, borderRadius: 14, overflow: "hidden", backgroundColor: "#f4efe6", borderWidth: 2, borderColor: "#ead9b8" },
   bandInfo: { flex: 1 },
   bandTitle: { color: "#3c2a26", fontFamily: serif, fontSize: 17 },
   bandCount: { color: "#8d736c", fontSize: 12, marginTop: 2 },
@@ -2960,12 +2979,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#f7ecd9",
+    backgroundColor: "#7a2430",
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  trendFlagText: { color: "#a97b2f", fontSize: 10, fontWeight: "700" },
+  trendFlagText: { color: "#f0c869", fontSize: 10, fontWeight: "700" },
   trendRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10, paddingVertical: 4 },
   pingCard: {
     backgroundColor: "#fff",
