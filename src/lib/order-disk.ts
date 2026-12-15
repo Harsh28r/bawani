@@ -31,7 +31,7 @@ export async function readFieldOrders(): Promise<FieldOrder[]> {
   return docs.map(({ _id: _ignored, ...order }) => order);
 }
 
-export async function saveFieldOrder(input: Omit<FieldOrder, "code" | "at"> & { at?: string }): Promise<FieldOrder> {
+export async function saveFieldOrder(input: Omit<FieldOrder, "code" | "at"> & { at?: string; code?: string }): Promise<FieldOrder> {
   const collection = await ready();
   const existing = await collection.findOne({ _id: input.id });
   if (existing) {
@@ -43,7 +43,7 @@ export async function saveFieldOrder(input: Omit<FieldOrder, "code" | "at"> & { 
     .filter((value) => !Number.isNaN(value));
   const order: FieldOrder = {
     ...input,
-    code: `SR-${Math.max(2400, ...numbers, 2400) + 1}`,
+    code: input.code?.trim() || `SR-${Math.max(2400, ...numbers, 2400) + 1}`,
     at: input.at || new Date().toISOString(),
     lat: Number(input.lat) || 0,
     lng: Number(input.lng) || 0,

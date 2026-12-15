@@ -38,6 +38,8 @@ export async function POST(request: Request) {
     total?: number;
     lat?: number;
     lng?: number;
+    code?: string;
+    status?: string;
   };
   const buyer = body.buyer?.trim() ?? "";
   const address = body.address?.trim() ?? "";
@@ -58,6 +60,7 @@ export async function POST(request: Request) {
   try {
     const order = await saveFieldOrder({
       id: body.id?.trim() || `ord-${Date.now()}`,
+      code: body.code,
       salesId: body.salesId.trim(),
       salesName: body.salesName?.trim() || body.salesId.trim(),
       shop: body.shop?.trim() || buyer,
@@ -70,6 +73,7 @@ export async function POST(request: Request) {
       total: Number(body.total) || lines.reduce((sum, line) => sum + line.price * line.qty, 0),
       lat: Number(body.lat) || 0,
       lng: Number(body.lng) || 0,
+      status: body.status?.trim() || "placed",
     });
     return NextResponse.json({ order }, { headers });
   } catch (error) {

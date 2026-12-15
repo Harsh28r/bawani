@@ -27,7 +27,7 @@ import type {
   Role,
   TrayLine,
 } from "./types";
-import { can, kmBetween, uid } from "./format";
+import { can, kmBetween, lineTotal, uid } from "./format";
 import { freshRoute } from "./live";
 
 const STORAGE_KEY = "sutra-house-v1";
@@ -696,6 +696,35 @@ export function Providers({ children }: { children: React.ReactNode }) {
           orders: [order, ...house.orders],
         });
         setTray([]);
+        const customer = customers.find((item) => item.id === customerId);
+        void fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: order.id,
+            code: order.code,
+            salesId: sales.id,
+            salesName: sales.name,
+            shop: customer?.shop || customer?.name || "",
+            buyer: customer?.name || "",
+            address: customer?.area || order.place,
+            pin: "",
+            place: order.place,
+            note: order.note,
+            lines: order.lines.map((line) => ({
+              id: line.productId,
+              name: line.name,
+              qty: line.qty,
+              price: line.price,
+            })),
+            total: lineTotal(lines),
+            lat: order.lat,
+            lng: order.lng,
+            status: order.status,
+          }),
+        }).catch(() => {
+          /* the desk copy is already saved */
+        });
         return { order };
       },
       receiveFieldOrders: (incoming) => {
