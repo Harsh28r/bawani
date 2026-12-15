@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import * as Location from "expo-location";
 import * as FileSystem from "expo-file-system/legacy";
@@ -191,7 +192,19 @@ export default function App() {
   const placeAsked = useRef(false);
   const uploadedMark = useRef("");
   const sessionBooted = useRef(false);
+  const bootPulse = useRef(new Animated.Value(0)).current;
   const sessionFile = `${FileSystem.documentDirectory}sutra-session.json`;
+
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(bootPulse, { toValue: 1, duration: 1100, useNativeDriver: true }),
+        Animated.timing(bootPulse, { toValue: 0, duration: 1100, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [bootPulse]);
 
   useEffect(() => {
     let live = true;
@@ -644,12 +657,23 @@ export default function App() {
   }
 
   if (!sessionReady) {
+    const pulse = bootPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.07] });
+    const shimmer = bootPulse.interpolate({ inputRange: [0, 1], outputRange: ["25%", "100%"] });
     return (
-      <View style={[styles.sign, { alignItems: "center", justifyContent: "center" }]}>
-        <StatusBar style="dark" />
-        <Image source={appLogo} style={styles.signLogo} />
-        <Text style={styles.signKicker}>Shree Bhavani Sari</Text>
-      </View>
+      <LinearGradient colors={["#3d0f1a", "#7a2430", "#a4552f"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.bootRoot}>
+        <StatusBar style="light" />
+        <View style={[styles.bootBlob, { top: -60, right: -50, backgroundColor: "#e9c46a" }]} pointerEvents="none" />
+        <View style={[styles.bootBlob, { bottom: 120, left: -70, backgroundColor: "#f4d58d" }]} pointerEvents="none" />
+        <View style={[styles.bootBlob, { top: "30%", left: 40, width: 90, height: 90, backgroundColor: "#e9c46a" }]} pointerEvents="none" />
+        <Animated.View style={{ transform: [{ scale: pulse }] }}>
+          <Image source={appLogo} style={styles.bootLogo} />
+        </Animated.View>
+        <Text style={styles.bootBrand}>Bhavani</Text>
+        <Text style={styles.bootSub}>SHREE BHAVANI SARI</Text>
+        <View style={styles.bootBar}>
+          <Animated.View style={[styles.bootBarFill, { width: shimmer }]} />
+        </View>
+      </LinearGradient>
     );
   }
 
@@ -2691,6 +2715,13 @@ function Field({
 
 const styles = StyleSheet.create({
   sign: { flex: 1, backgroundColor: "#f6f1eb" },
+  bootRoot: { flex: 1, alignItems: "center", justifyContent: "center", overflow: "hidden" },
+  bootBlob: { position: "absolute", width: 240, height: 240, borderRadius: 120, opacity: 0.14 },
+  bootLogo: { width: 120, height: 120, borderRadius: 34, borderWidth: 3, borderColor: "rgba(255,255,255,0.9)", backgroundColor: "#fff" },
+  bootBrand: { fontFamily: serif, fontStyle: "italic", fontSize: 46, color: "#fff", marginTop: 26 },
+  bootSub: { color: "#f0c869", letterSpacing: 4, fontSize: 12, fontWeight: "700", marginTop: 6 },
+  bootBar: { marginTop: 34, width: 180, height: 5, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.25)", overflow: "hidden" },
+  bootBarFill: { height: "100%", borderRadius: 4, backgroundColor: "#f0c869" },
   signBlob: { position: "absolute", borderRadius: 999 },
   signBlobA: { width: 260, height: 260, top: -80, right: -90, backgroundColor: "#7a2430", opacity: 0.1 },
   signBlobB: { width: 200, height: 200, bottom: 120, left: -80, backgroundColor: "#a97b2f", opacity: 0.14 },
@@ -3149,7 +3180,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   offBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "800", letterSpacing: 0.6 },
-  dealBody: { paddingHorizontal: 2, paddingTop: 10, gap: 2 },
+  dealBody: { paddingHorizontal: 2, paddingTop: 10, gap: 2, minHeight: 72 },
   cardPrices: { paddingHorizontal: 2, paddingBottom: 2, paddingTop: 2 },
   salePrice: { color: "#7a2430", fontSize: 15, fontWeight: "800" },
   mrpPrice: { color: "#b3a494", fontSize: 11, textDecorationLine: "line-through" },

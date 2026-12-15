@@ -1,5 +1,5 @@
 import { File, Paths } from "expo-file-system";
-import { Asset as MediaAsset, requestPermissionsAsync } from "expo-media-library";
+import * as MediaLibrary from "expo-media-library/legacy";
 import * as Clipboard from "expo-clipboard";
 import Share from "react-native-share";
 import { Image, type ImageSourcePropType } from "react-native";
@@ -53,14 +53,14 @@ export async function shareOnWhatsApp(sources: ImageSourcePropType[], name: stri
 
 export async function saveClothPhotos(sources: ImageSourcePropType[], name: string) {
   if (sources.length === 0) throw new Error("This cloth has no photo.");
-  const permission = await requestPermissionsAsync(true);
+  const permission = await MediaLibrary.requestPermissionsAsync(false);
   if (!permission.granted) throw new Error("Allow photos so this cloth can be saved.");
   let saved = 0;
   let failed = 0;
   for (let index = 0; index < sources.length; index += 1) {
     try {
       const file = await localFile(sources[index], `${fileName(name)}-${index + 1}`);
-      await MediaAsset.create(file.uri);
+      await MediaLibrary.createAssetAsync(file.uri);
       saved += 1;
     } catch {
       failed += 1;
