@@ -145,6 +145,7 @@ function localLibrary(): Shot[] {
 export default function App() {
   const { width, height } = useWindowDimensions();
   const [person, setPerson] = useState<Rep | null>(null);
+  const [sessionPin, setSessionPin] = useState("");
   const [sessionReady, setSessionReady] = useState(false);
   const [profilePhone, setProfilePhone] = useState("");
   const [profileArea, setProfileArea] = useState("");
@@ -212,11 +213,26 @@ export default function App() {
         const info = await FileSystem.getInfoAsync(sessionFile);
         if (info.exists) {
           const raw = await FileSystem.readAsStringAsync(sessionFile);
-          const saved = JSON.parse(raw) as { person?: Rep; at?: number };
+          const saved = JSON.parse(raw) as { person?: Rep; pin?: string; at?: number };
           if (saved.person && saved.at && Date.now() - saved.at < 30 * 24 * 60 * 60 * 1000) {
             if (live) {
               setPerson(saved.person);
               if (saved.person.role === "sales" || saved.person.role === "user") setHistory(orderBook.get(saved.person.id) ?? []);
+              if (saved.pin && saved.person.phone) {
+                const who = saved.person;
+                void checkLogin(saved.person.phone, saved.pin).then((remote) => {
+                  if (!live || !remote || remote.id !== who.id) return;
+                  setPerson({
+                    id: remote.id,
+                    name: remote.name,
+                    area: remote.area,
+                    phone: remote.phone ?? "",
+                    role: remote.role,
+                    perms: remote.perms,
+                  });
+                  if (remote.role === "sales" || remote.role === "user") setHistory(orderBook.get(remote.id) ?? []);
+                });
+              }
             }
           } else {
             await FileSystem.deleteAsync(sessionFile, { idempotent: true });
@@ -238,13 +254,13 @@ export default function App() {
     if (!sessionBooted.current) return;
     void (async () => {
       try {
-        if (person) await FileSystem.writeAsStringAsync(sessionFile, JSON.stringify({ person, at: Date.now() }));
+        if (person) await FileSystem.writeAsStringAsync(sessionFile, JSON.stringify({ person, pin: sessionPin, at: Date.now() }));
         else await FileSystem.deleteAsync(sessionFile, { idempotent: true });
       } catch {
         /* the session stays in memory */
       }
     })();
-  }, [person]);
+  }, [person, sessionPin]);
 
   async function loadPlace() {
     setLocating(true);
@@ -544,6 +560,7 @@ export default function App() {
 
   function signOut() {
     setPerson(null);
+    setSessionPin("");
     setPage("gallery");
     setTray({});
     setWish({});
@@ -607,6 +624,40 @@ export default function App() {
     const digits = loginPhone.replace(/\D/g, "").slice(-10);
     const code = pin.trim();
     const tail = (value: string) => value.replace(/\D/g, "").slice(-10);
+
+    const remote = await checkLogin(loginPhone, code);
+    if (remote) {
+      if (remote.role === "super" || remote.role === "admin") {
+        setPerson({
+          id: remote.id,
+          name: remote.name,
+          area: remote.area,
+          phone: remote.phone ?? "",
+          role: remote.role,
+          perms: remote.perms,
+        });
+        setSessionPin(code);
+        setPage("desk");
+        setSignError(null);
+        return;
+      }
+      if (remote.role === "sales" || remote.role === "user") {
+        setPerson({ id: remote.id, name: remote.name, area: remote.area, phone: remote.phone ?? "", role: remote.role, perms: remote.perms });
+        setSessionPin(code);
+        setHistory(orderBook.get(remote.id) ?? []);
+        setPlace(remote.area);
+        if (remote.role === "user") {
+          setBuyer(remote.name);
+          setShop("Bhavani app");
+        }
+        setSignError(null);
+        return;
+      }
+      setSignError("That phone number and PIN do not match.");
+      return;
+    }
+
+    // Offline fallback — local demo logins only when the house API is unreachable.
     const local = sales.find((item) => tail(item.phone) === digits);
     if (local) {
       if (local.phone.replace(/\D/g, "").slice(-4) !== code) {
@@ -614,6 +665,7 @@ export default function App() {
         return;
       }
       setPerson({ id: local.id, name: local.name, area: local.area, phone: local.phone, role: "sales" });
+      setSessionPin(code);
       setHistory(orderBook.get(local.id) ?? []);
       setPlace(local.area);
       setSignError(null);
@@ -626,41 +678,12 @@ export default function App() {
         return;
       }
       setPerson(desk);
+      setSessionPin(code);
       setPage("desk");
       setSignError(null);
       return;
     }
-    const remote = await checkLogin(loginPhone, code);
-    if (!remote) {
-      setSignError("That phone number and PIN do not match.");
-      return;
-    }
-    if (remote.role === "super" || remote.role === "admin") {
-      setPerson({
-        id: remote.id,
-        name: remote.name,
-        area: remote.area,
-        phone: remote.phone ?? "",
-        role: remote.role,
-        perms: remote.perms,
-      });
-      setPage("desk");
-      setSignError(null);
-      return;
-    }
-    if (remote.role !== "sales" && remote.role !== "user") {
-      setSignError("That phone number and PIN do not match.");
-      return;
-    }
-    const role = remote.role;
-    setPerson({ id: remote.id, name: remote.name, area: remote.area, phone: remote.phone ?? "", role, perms: remote.perms });
-    setHistory(orderBook.get(remote.id) ?? []);
-    setPlace(remote.area);
-    if (role === "user") {
-      setBuyer(remote.name);
-      setShop("Bhavani app");
-    }
-    setSignError(null);
+    setSignError("That phone number and PIN do not match.");
   }
 
   if (!sessionReady) {
