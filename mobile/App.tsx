@@ -411,6 +411,7 @@ export default function App() {
     };
   }, []);
 
+  const catalogBusy = reached === null;
   const shelf = person?.role === "sales" ? library.filter((item) => !item.held && item.stock > 0) : library;
 
   const albums = useMemo(() => {
@@ -419,10 +420,10 @@ export default function App() {
       name: item.name,
       kind: item.kind,
       ground: item.ground,
-      cover: shelf.find((shot) => shot.collectionId === item.id) ?? null,
+      cover: catalogBusy ? null : (shelf.find((shot) => shot.collectionId === item.id) ?? null),
     }));
-    return person?.role === "sales" ? rows.filter((item) => item.cover) : rows;
-  }, [person, remoteCategories, shelf]);
+    return person?.role === "sales" ? rows.filter((item) => item.cover || catalogBusy) : rows;
+  }, [catalogBusy, person, remoteCategories, shelf]);
 
   const activeAlbum = albums.find((item) => item.id === collectionId) ?? albums[0];
   const rail = shelf
@@ -1499,7 +1500,9 @@ export default function App() {
                     );
                   })}
                 </ScrollView>
-                {homeSections.map((section, index) => sectionBand(section, index))}
+                {catalogBusy
+                  ? [0, 1].map((index) => <SkeletonBand key={index} tile={deal} />)
+                  : homeSections.map((section, index) => sectionBand(section, index))}
               </>
             ) : bandsOpen ? (
               bandFilter === "trending" ? (
@@ -1548,18 +1551,22 @@ export default function App() {
             )}
           </View>
         }
-        renderItem={({ item }) => (
-          <ClothCard
-            item={item}
-            tile={tile}
-            saved={Boolean(wish[item.id])}
-            qty={tray[item.id] ?? 0}
+        renderItem={({ item }) =>
+          catalogBusy ? (
+            <SkeletonCard tile={tile} />
+          ) : (
+            <ClothCard
+              item={item}
+              tile={tile}
+              saved={Boolean(wish[item.id])}
+              qty={tray[item.id] ?? 0}
               onLess={() => setQty(item.id, (tray[item.id] ?? 0) - 1)}
-            onOpen={() => openShot(item)}
-            onWish={() => toggleWish(item.id)}
-            onAdd={() => add(item.id)}
-          />
-        )}
+              onOpen={() => openShot(item)}
+              onWish={() => toggleWish(item.id)}
+              onAdd={() => add(item.id)}
+            />
+          )
+        }
       />
       <View style={styles.shopBar}>
         <Pressable
@@ -2605,6 +2612,61 @@ function BackButton({ onPress, floating }: { onPress: () => void; floating?: boo
   );
 }
 
+function ShimmerFill({ width }: { width: number }) {
+  const x = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const anim = Animated.loop(Animated.timing(x, { toValue: 1, duration: 1300, useNativeDriver: true }));
+    anim.start();
+    return () => anim.stop();
+  }, [x]);
+  const shift = x.interpolate({ inputRange: [0, 1], outputRange: [-width * 0.7, width * 1.3] });
+  return (
+    <Animated.View style={{ position: "absolute", top: 0, bottom: 0, left: 0, width: width * 0.7, transform: [{ translateX: shift }] }}>
+      <LinearGradient colors={["rgba(255,255,255,0)", "rgba(255,255,255,0.6)", "rgba(255,255,255,0)"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
+    </Animated.View>
+  );
+}
+
+function SkeletonCard({ tile }: { tile: number }) {
+  const photoHeight = Math.round(tile * 1.34);
+  return (
+    <View style={[styles.dealCard, { width: tile }]}>
+      <View style={[styles.tile, { height: photoHeight }]}>
+        <View style={styles.tileLoader}>
+          <ShimmerFill width={tile} />
+        </View>
+      </View>
+      <View style={styles.dealBody}>
+        <View style={[styles.skLine, { width: "72%" }]} />
+        <View style={[styles.skLine, { width: "42%", backgroundColor: "#ecd9ac" }]} />
+      </View>
+    </View>
+  );
+}
+
+function SkeletonBand({ tile }: { tile: number }) {
+  const { width } = useWindowDimensions();
+  return (
+    <View>
+      <View style={styles.titleRow}>
+        <View style={styles.titleRule} />
+        <View style={styles.skTitle} />
+        <View style={styles.titleRule} />
+      </View>
+      <View style={[styles.banner, { height: 180 }]}>
+        <View style={styles.tileLoader}>
+          <ShimmerFill width={width - 36} />
+        </View>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dealRail}>
+        {[0, 1, 2, 3].map((index) => (
+          <SkeletonCard key={index} tile={tile} />
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
 function ClothCard({
   item,
   tile,
@@ -2627,21 +2689,12 @@ function ClothCard({
   const off = item.mrp > item.price ? Math.round((1 - item.price / item.mrp) * 100) : 0;
   const photoHeight = Math.round(tile * 1.34);
   const [loaded, setLoaded] = useState(false);
-  const shimmerX = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    const anim = Animated.loop(Animated.timing(shimmerX, { toValue: 1, duration: 1300, useNativeDriver: true }));
-    anim.start();
-    return () => anim.stop();
-  }, [shimmerX]);
-  const shimmerShift = shimmerX.interpolate({ inputRange: [0, 1], outputRange: [-tile * 0.7, tile * 1.4] });
   return (
     <View style={[styles.dealCard, { width: tile }]}>
       <View style={[styles.tile, { height: photoHeight }]}>
         {!loaded ? (
           <View style={styles.tileLoader}>
-            <Animated.View style={[styles.tileShine, { width: tile * 0.7, transform: [{ translateX: shimmerShift }] }]}>
-              <LinearGradient colors={["rgba(255,255,255,0)", "rgba(255,255,255,0.6)", "rgba(255,255,255,0)"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
-            </Animated.View>
+            <ShimmerFill width={tile} />
           </View>
         ) : null}
         <Pressable onPress={onOpen} style={StyleSheet.absoluteFill}>
@@ -3178,7 +3231,8 @@ const styles = StyleSheet.create({
   },
   tile: { borderRadius: 14, overflow: "hidden", backgroundColor: "#efe4da" },
   tileLoader: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, overflow: "hidden", backgroundColor: "#e9ded0" },
-  tileShine: { position: "absolute", top: 0, bottom: 0, left: 0 },
+  skLine: { height: 12, borderRadius: 6, backgroundColor: "#e2d4c2", marginVertical: 5 },
+  skTitle: { width: 120, height: 16, borderRadius: 8, backgroundColor: "#ecd9c4" },
   offBadge: {
     position: "absolute",
     top: 10,
