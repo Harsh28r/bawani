@@ -690,7 +690,7 @@ export default function App() {
     const pulse = bootPulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.07] });
     const shimmer = bootPulse.interpolate({ inputRange: [0, 1], outputRange: ["25%", "100%"] });
     return (
-      <LinearGradient colors={["#3d0f1a", "#7a2430", "#a4552f"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.bootRoot}>
+      <LinearGradient colors={["#2e0d1b", "#7a1f3f", "#a4552f"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.bootRoot}>
         <StatusBar style="light" />
         <View style={[styles.bootBlob, { top: -60, right: -50, backgroundColor: "#e9c46a" }]} pointerEvents="none" />
         <View style={[styles.bootBlob, { bottom: 120, left: -70, backgroundColor: "#f4d58d" }]} pointerEvents="none" />
@@ -722,7 +722,7 @@ export default function App() {
           <View style={styles.signCard}>
             <Text style={styles.signLabel}>Mobile number</Text>
             <View style={styles.signField}>
-              <Ionicons name="call-outline" size={18} color="#7a2430" />
+              <Ionicons name="call-outline" size={18} color="#7a1f3f" />
               <TextInput
                 value={loginPhone}
                 onChangeText={setLoginPhone}
@@ -735,7 +735,7 @@ export default function App() {
             </View>
             <Text style={styles.signLabel}>PIN</Text>
             <View style={styles.signField}>
-              <Ionicons name="lock-closed-outline" size={18} color="#7a2430" />
+              <Ionicons name="lock-closed-outline" size={18} color="#7a1f3f" />
               <TextInput
                 value={pin}
                 onChangeText={(value) => setPin(value.replace(/\D/g, "").slice(0, 4))}
@@ -885,7 +885,7 @@ export default function App() {
         <StatusBar style="dark" />
         <View style={styles.navyBar}>
           <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
-            <Ionicons name="chevron-back" size={22} color="#7a2430" />
+            <Ionicons name="chevron-back" size={22} color="#7a1f3f" />
           </Pressable>
           <Text style={styles.wishTitle}>Order</Text>
           <Text style={styles.wishCount}>{count}</Text>
@@ -989,7 +989,7 @@ export default function App() {
         <StatusBar style="dark" />
         <View style={styles.navyBar}>
           <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
-            <Ionicons name="chevron-back" size={22} color="#7a2430" />
+            <Ionicons name="chevron-back" size={22} color="#7a1f3f" />
           </Pressable>
           <Text style={styles.wishTitle}>Account</Text>
           <Pressable onPress={signOut} hitSlop={8}>
@@ -1041,7 +1041,7 @@ export default function App() {
                       paddingHorizontal: 10,
                       paddingVertical: 6,
                       borderRadius: 999,
-                      backgroundColor: on ? "#7a2430" : "#efe7e2",
+                      backgroundColor: on ? "#7a1f3f" : "#efe7e2",
                     }}
                   >
                     <Text style={{ fontSize: 11, fontWeight: "700", color: on ? "#fff" : "#9a8f88" }}>
@@ -1079,9 +1079,9 @@ export default function App() {
           </View>
           <View style={styles.menuCard}>
             <Pressable style={styles.menuRow} onPress={() => setPage("history")}>
-              <Ionicons name="receipt-outline" size={18} color="#7a2430" style={{ marginRight: 10 }} />
+              <Ionicons name="receipt-outline" size={18} color="#7a1f3f" style={{ marginRight: 10 }} />
               <Text style={styles.menuText}>Order history</Text>
-              <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+              <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
             </Pressable>
             <Pressable
               style={styles.menuRow}
@@ -1090,18 +1090,18 @@ export default function App() {
                 setPage("wishlist");
               }}
             >
-              <Ionicons name="heart-outline" size={18} color="#7a2430" style={{ marginRight: 10 }} />
+              <Ionicons name="heart-outline" size={18} color="#7a1f3f" style={{ marginRight: 10 }} />
               <Text style={styles.menuText}>Wishlist</Text>
-              <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+              <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
             </Pressable>
             <Pressable style={[styles.menuRow, styles.menuLast]} onPress={openCart}>
-              <Ionicons name="bag-handle-outline" size={18} color="#7a2430" style={{ marginRight: 10 }} />
+              <Ionicons name="bag-handle-outline" size={18} color="#7a1f3f" style={{ marginRight: 10 }} />
               <Text style={styles.menuText}>Cart</Text>
-              <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+              <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
             </Pressable>
           </View>
           <Pressable style={styles.signOutBtn} onPress={signOut}>
-            <Ionicons name="log-out-outline" size={18} color="#9c2b2b" />
+            <Ionicons name="log-out-outline" size={18} color="#9e2b45" />
             <Text style={styles.signOutText}>Sign out</Text>
           </Pressable>
         </ScrollView>
@@ -1159,7 +1159,7 @@ export default function App() {
         <StatusBar style="dark" />
         <View style={styles.navyBar}>
           <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
-            <Ionicons name="chevron-back" size={22} color="#7a2430" />
+            <Ionicons name="chevron-back" size={22} color="#7a1f3f" />
           </Pressable>
           <Text style={styles.wishTitle}>Wishlist</Text>
           <Text style={styles.wishCount}>{wished.length}</Text>
@@ -1201,7 +1201,7 @@ export default function App() {
               <Text style={styles.shopTabText}>Shop</Text>
             </Pressable>
             <Pressable style={styles.shopTab} onPress={openCart}>
-              <Ionicons name="bag-handle" size={22} color="#7a2430" />
+              <Ionicons name="bag-handle" size={22} color="#7a1f3f" />
               <Text style={[styles.shopTabText, styles.tabOn]}>{count > 0 ? `Bag · ${inr(total)}` : "Bag"}</Text>
             </Pressable>
           </View>
@@ -1313,7 +1313,7 @@ export default function App() {
         </ScrollView>
         <View style={styles.buyBar}>
           <Pressable style={[styles.wishBtn, saved && styles.wishBtnOn]} onPress={() => toggleWish(shot.id)}>
-            <Ionicons name={saved ? "heart" : "heart-outline"} size={18} color={saved ? "#7a2430" : "#3c2a26"} />
+            <Ionicons name={saved ? "heart" : "heart-outline"} size={18} color={saved ? "#7a1f3f" : "#38221e"} />
             <Text style={[styles.wishBtnText, saved && styles.wishBtnTextOn]}>{saved ? "Saved" : "Wishlist"}</Text>
           </Pressable>
           {(tray[shot.id] ?? 0) > 0 ? (
@@ -1334,7 +1334,7 @@ export default function App() {
         </View>
         <BackButton floating onPress={goBack} />
         <Pressable style={[styles.heartHit, styles.heartFloat]} onPress={() => toggleWish(shot.id)}>
-          <Ionicons name={saved ? "heart" : "heart-outline"} size={22} color={saved ? "#7a2430" : "#3c2a26"} />
+          <Ionicons name={saved ? "heart" : "heart-outline"} size={22} color={saved ? "#7a1f3f" : "#38221e"} />
         </Pressable>
         {count > 0 ? (
           <Pressable style={styles.orderLink} onPress={openCart}>
@@ -1458,7 +1458,7 @@ export default function App() {
         )}
         <Pressable style={styles.viewAll} onPress={() => showSection(section)}>
           <Text style={styles.viewAllText}>View all</Text>
-          <Ionicons name="arrow-forward" size={16} color="#7a2430" />
+          <Ionicons name="arrow-forward" size={16} color="#7a1f3f" />
         </Pressable>
       </View>
     );
@@ -1506,10 +1506,10 @@ export default function App() {
               </View>
               <View style={styles.navyIcons}>
                 <Pressable onPress={() => setPage("wishlist")} hitSlop={8} style={styles.iconBtn}>
-                  <Ionicons name={wishCount > 0 ? "heart" : "heart-outline"} size={20} color="#7a2430" />
+                  <Ionicons name={wishCount > 0 ? "heart" : "heart-outline"} size={20} color="#7a1f3f" />
                 </Pressable>
                 <Pressable onPress={openCart} hitSlop={8} style={styles.iconBtn}>
-                  <Ionicons name="bag-handle-outline" size={20} color="#7a2430" />
+                  <Ionicons name="bag-handle-outline" size={20} color="#7a1f3f" />
                   {count > 0 ? (
                     <View style={styles.badge}>
                       <Text style={styles.badgeText}>{count}</Text>
@@ -1520,7 +1520,7 @@ export default function App() {
             </View>
             <View style={styles.searchWrap}>
               <View style={styles.searchBox}>
-                <Ionicons name="search" size={16} color="#7a2430" />
+                <Ionicons name="search" size={16} color="#7a1f3f" />
                 <TextInput
                   value={query}
                   onChangeText={setQuery}
@@ -1557,7 +1557,7 @@ export default function App() {
                 <Text style={styles.railLabel}>Categories</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.albums}>
                   {albums.map((album, at) => {
-                    const ring = ["#7a2430", "#a97b2f", "#3f6b4f", "#3d5a80", "#8a4b6b", "#b5651d"][at % 6];
+                    const ring = ["#7a1f3f", "#b98d2f", "#3f6b4f", "#3d5a80", "#8a4b6b", "#b5651d"][at % 6];
                     return (
                     <Pressable
                       key={album.id}
@@ -1619,7 +1619,7 @@ export default function App() {
                           {shots.length} {shots.length === 1 ? "piece" : "pieces"}
                         </Text>
                       </View>
-                      <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+                      <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
                     </Pressable>
                   );
                 })}
@@ -1661,7 +1661,7 @@ export default function App() {
             setQuery("");
           }}
         >
-          <Ionicons name={onHome && !needle ? "home" : "home-outline"} size={22} color={onHome && !needle ? "#7a2430" : "#8d736c"} />
+          <Ionicons name={onHome && !needle ? "home" : "home-outline"} size={22} color={onHome && !needle ? "#7a1f3f" : "#8d736c"} />
           <Text style={[styles.shopTabText, onHome && !needle && styles.tabOn]}>Home</Text>
         </Pressable>
         <Pressable
@@ -1673,12 +1673,12 @@ export default function App() {
             setQuery("");
           }}
         >
-          <Ionicons name={!onHome && !needle ? "grid" : "grid-outline"} size={20} color={!onHome && !needle ? "#7a2430" : "#8d736c"} />
+          <Ionicons name={!onHome && !needle ? "grid" : "grid-outline"} size={20} color={!onHome && !needle ? "#7a1f3f" : "#8d736c"} />
           <Text style={[styles.shopTabText, !onHome && !needle && styles.tabOn]}>Collection</Text>
         </Pressable>
         <Pressable style={styles.shopTab} onPress={openCart}>
           <View>
-            <Ionicons name={count > 0 ? "bag-handle" : "bag-handle-outline"} size={22} color={count > 0 ? "#7a2430" : "#8d736c"} />
+            <Ionicons name={count > 0 ? "bag-handle" : "bag-handle-outline"} size={22} color={count > 0 ? "#7a1f3f" : "#8d736c"} />
             {count > 0 ? (
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{count}</Text>
@@ -1696,8 +1696,8 @@ export default function App() {
             setQuery("");
           }}
         >
-          <Ionicons name={bandFilter === "trending" ? "flame" : "flame-outline"} size={22} color={bandFilter === "trending" ? "#a97b2f" : "#8d736c"} />
-          <Text style={[styles.shopTabText, bandFilter === "trending" && { color: "#a97b2f" }]}>Trending</Text>
+          <Ionicons name={bandFilter === "trending" ? "flame" : "flame-outline"} size={22} color={bandFilter === "trending" ? "#b98d2f" : "#8d736c"} />
+          <Text style={[styles.shopTabText, bandFilter === "trending" && { color: "#b98d2f" }]}>Trending</Text>
         </Pressable>
         <Pressable style={styles.shopTab} onPress={() => setPage("profile")}>
           <Ionicons name="person-outline" size={22} color="#8d736c" />
@@ -1711,9 +1711,9 @@ export default function App() {
 type DeskTab = "floor" | "showroom" | "collections" | "orders" | "places" | "team" | "profile";
 
 const DESK_TABS: { id: DeskTab; label: string; icon: keyof typeof Ionicons.glyphMap; color: string }[] = [
-  { id: "floor", label: "Floor", icon: "speedometer-outline", color: "#7a2430" },
+  { id: "floor", label: "Floor", icon: "speedometer-outline", color: "#7a1f3f" },
   { id: "showroom", label: "Showroom", icon: "storefront-outline", color: "#3d5a80" },
-  { id: "collections", label: "Collections", icon: "albums-outline", color: "#a97b2f" },
+  { id: "collections", label: "Collections", icon: "albums-outline", color: "#b98d2f" },
   { id: "orders", label: "Orders", icon: "receipt-outline", color: "#3f6b4f" },
   { id: "places", label: "Places", icon: "location-outline", color: "#b5651d" },
   { id: "team", label: "Team", icon: "people-outline", color: "#5b4a8a" },
@@ -1789,7 +1789,7 @@ function ClothActions({ sources, name, price, mrp, canShare = true, canDownload 
         {canDownload ? (
           <Pressable style={styles.actionItem} onPress={() => void save()} disabled={busy}>
             <View style={[styles.actionIcon, styles.actionSave]}>
-              <Ionicons name="download-outline" size={22} color="#7a2430" />
+              <Ionicons name="download-outline" size={22} color="#7a1f3f" />
             </View>
             <Text style={styles.actionLabel}>Download</Text>
             <Text style={styles.actionHint}>{sources.length === 1 ? "1 photo" : `${sources.length} photos`}</Text>
@@ -2143,7 +2143,7 @@ function DeskHouse({
               <Text style={styles.menuText}>{label}</Text>
               <Text style={styles.muted}>{copy}</Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+            <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
           </Pressable>
         ))}
         <View style={styles.signCard}>
@@ -2232,7 +2232,7 @@ function DeskHouse({
                           {mine.some((shot) => shot.held) ? ` · ${mine.filter((shot) => shot.held).length} on hold` : ""}
                         </Text>
                       </View>
-                      <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+                      <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
                     </Pressable>
                   );
                 })}
@@ -2378,7 +2378,7 @@ function DeskHouse({
                     paddingHorizontal: 10,
                     paddingVertical: 6,
                     borderRadius: 999,
-                    backgroundColor: on ? "#7a2430" : "#efe7e2",
+                    backgroundColor: on ? "#7a1f3f" : "#efe7e2",
                   }}
                 >
                   <Text style={{ fontSize: 11, fontWeight: "700", color: on ? "#fff" : "#9a8f88" }}>
@@ -2438,11 +2438,11 @@ function DeskHouse({
                     setSecRows((current) => current?.map((entry, at) => (at === index ? { ...entry, trending: !entry.trending } : entry)) ?? current)
                   }
                 >
-                  <Ionicons name={row.trending ? "flame" : "flame-outline"} size={16} color={row.trending ? "#a97b2f" : "#8d736c"} />
-                  <Text style={[styles.menuText, { flex: 1 }, row.trending && { color: "#a97b2f" }]}>
+                  <Ionicons name={row.trending ? "flame" : "flame-outline"} size={16} color={row.trending ? "#b98d2f" : "#8d736c"} />
+                  <Text style={[styles.menuText, { flex: 1 }, row.trending && { color: "#b98d2f" }]}>
                     {row.trending ? "Trending band" : "Mark as trending"}
                   </Text>
-                  {row.trending ? <Ionicons name="checkmark-circle" size={16} color="#a97b2f" /> : null}
+                  {row.trending ? <Ionicons name="checkmark-circle" size={16} color="#b98d2f" /> : null}
                 </Pressable>
                 <Text style={styles.muted}>Trending bands show in the app's Trending tab.</Text>
                 {secRows.length > 1 ? (
@@ -2450,7 +2450,7 @@ function DeskHouse({
                     style={styles.menuRow}
                     onPress={() => setSecRows((current) => current?.filter((_, at) => at !== index) ?? current)}
                   >
-                    <Text style={[styles.menuText, { color: "#9c2b2b" }]}>Remove this band</Text>
+                    <Text style={[styles.menuText, { color: "#9e2b45" }]}>Remove this band</Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -2465,7 +2465,7 @@ function DeskHouse({
                 ])
               }
             >
-              <Ionicons name="add-circle-outline" size={20} color="#7a2430" />
+              <Ionicons name="add-circle-outline" size={20} color="#7a1f3f" />
               <View style={{ flex: 1 }}>
                 <Text style={styles.menuText}>Add section</Text>
                 <Text style={styles.muted}>{secRows.length >= 8 ? "Eight bands is the most the phone shows." : "Up to eight bands"}</Text>
@@ -2481,10 +2481,10 @@ function DeskHouse({
         ) : null}
         <Pressable style={styles.deskLink} onPress={onOut}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.menuText, { color: "#9c2b2b" }]}>Sign out</Text>
+            <Text style={[styles.menuText, { color: "#9e2b45" }]}>Sign out</Text>
             <Text style={styles.muted}>Back to the login screen</Text>
           </View>
-          <Ionicons name="log-out-outline" size={18} color="#9c2b2b" />
+          <Ionicons name="log-out-outline" size={18} color="#9e2b45" />
         </Pressable>
       </View>
     );
@@ -2506,7 +2506,7 @@ function DeskHouse({
                 </Text>
                 <Text style={styles.muted}>{inr(take)} today</Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+              <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
             </Pressable>
           );
         })}
@@ -2519,7 +2519,7 @@ function DeskHouse({
                 ID {person.id} · {person.role === "super" ? "Super admin" : "Admin"}
               </Text>
             </View>
-            <Ionicons name="chevron-forward" size={18} color="#7a2430" />
+            <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
           </Pressable>
         ))}
       </View>
@@ -2540,7 +2540,7 @@ function DeskHouse({
               }}
               style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
             >
-              <Ionicons name="chevron-back" size={22} color="#7a2430" />
+              <Ionicons name="chevron-back" size={22} color="#7a1f3f" />
               <Text style={styles.wishTitle} numberOfLines={1}>
                 {title}
               </Text>
@@ -2555,7 +2555,7 @@ function DeskHouse({
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           {canRep(me, "orders") ? (
           <Pressable style={styles.iconBtn} onPress={() => go("orders")} hitSlop={8}>
-            <Ionicons name={pings.length > 0 ? "notifications" : "notifications-outline"} size={18} color="#7a2430" />
+            <Ionicons name={pings.length > 0 ? "notifications" : "notifications-outline"} size={18} color="#7a1f3f" />
             {pings.length > 0 ? (
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{pings.length}</Text>
@@ -2574,7 +2574,7 @@ function DeskHouse({
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={styles.signLabel}>{pings.length} new {pings.length === 1 ? "order" : "orders"}</Text>
               <Pressable onPress={() => setPings([])} hitSlop={8}>
-                <Text style={{ color: "#7a2430", fontWeight: "700", fontSize: 13 }}>Clear all</Text>
+                <Text style={{ color: "#7a1f3f", fontWeight: "700", fontSize: 13 }}>Clear all</Text>
               </Pressable>
             </View>
             {pings.map((ping) => {
@@ -2593,7 +2593,7 @@ function DeskHouse({
               return (
                 <Pressable key={ping.id} style={styles.pingCard} onPress={() => go("orders")}>
                   <View style={styles.pingHead}>
-                    <Ionicons name="notifications" size={14} color="#a97b2f" />
+                    <Ionicons name="notifications" size={14} color="#b98d2f" />
                     <Text style={styles.pingTitle} numberOfLines={1}>
                       New order · {ping.buyer}
                     </Text>
@@ -2693,7 +2693,7 @@ function DeskDays({ orders }: { orders: DeskOrder[] }) {
           <View key={day.label} style={{ flex: 1, alignItems: "center", gap: 4 }}>
             <Text style={{ fontSize: 9, color: "#8d736c" }}>{day.value > 0 ? inr(day.value) : ""}</Text>
             <View style={{ width: "70%", height: 64, justifyContent: "flex-end" }}>
-              <View style={{ height: `${Math.max(day.value > 0 ? 6 : 0, (day.value / peak) * 100)}%`, borderRadius: 6, backgroundColor: day.value > 0 ? "#7a2430" : "#eadfce" }} />
+              <View style={{ height: `${Math.max(day.value > 0 ? 6 : 0, (day.value / peak) * 100)}%`, borderRadius: 6, backgroundColor: day.value > 0 ? "#7a1f3f" : "#eadfce" }} />
             </View>
             <Text style={{ fontSize: 10, color: "#8d736c" }}>{day.label}</Text>
           </View>
@@ -2951,7 +2951,7 @@ function ClothCard({
           </View>
         ) : null}
         <Pressable style={[styles.tileHeart, saved && styles.tileHeartOn]} onPress={onWish}>
-          <Ionicons name={saved ? "heart" : "heart-outline"} size={16} color={saved ? "#fff" : "#3c2a26"} />
+          <Ionicons name={saved ? "heart" : "heart-outline"} size={16} color={saved ? "#fff" : "#38221e"} />
         </Pressable>
         {qty > 0 ? (
           <View style={styles.tileQty}>
@@ -3022,13 +3022,13 @@ const styles = StyleSheet.create({
   bootBar: { marginTop: 34, width: 180, height: 5, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.25)", overflow: "hidden" },
   bootBarFill: { height: "100%", borderRadius: 4, backgroundColor: "#f0c869" },
   signBlob: { position: "absolute", borderRadius: 999 },
-  signBlobA: { width: 260, height: 260, top: -80, right: -90, backgroundColor: "#7a2430", opacity: 0.1 },
-  signBlobB: { width: 200, height: 200, bottom: 120, left: -80, backgroundColor: "#a97b2f", opacity: 0.14 },
+  signBlobA: { width: 260, height: 260, top: -80, right: -90, backgroundColor: "#7a1f3f", opacity: 0.1 },
+  signBlobB: { width: 200, height: 200, bottom: 120, left: -80, backgroundColor: "#b98d2f", opacity: 0.14 },
   signBlobC: { width: 140, height: 140, top: "38%", right: 30, backgroundColor: "#c98a4b", opacity: 0.1 },
   signScroll: { paddingTop: 56, paddingHorizontal: 22, paddingBottom: 40 },
   signLogo: { width: 96, height: 96, borderRadius: 28, marginBottom: 20, alignSelf: "center", borderWidth: 2, borderColor: "#eadfd0", backgroundColor: "#fff" },
-  signKicker: { color: "#a97b2f", letterSpacing: 3, textTransform: "uppercase", fontSize: 11, fontWeight: "700" },
-  signHero: { fontFamily: serif, fontStyle: "italic", color: "#7a2430", fontSize: 58, marginTop: 2 },
+  signKicker: { color: "#b98d2f", letterSpacing: 3, textTransform: "uppercase", fontSize: 11, fontWeight: "700" },
+  signHero: { fontFamily: serif, fontStyle: "italic", color: "#7a1f3f", fontSize: 58, marginTop: 2 },
   signCopy: { color: "#6d6258", fontSize: 16, lineHeight: 23, marginTop: 8, marginBottom: 22, maxWidth: 360 },
   signCard: {
     backgroundColor: "#fff",
@@ -3037,13 +3037,13 @@ const styles = StyleSheet.create({
     borderColor: "#f0e6d6",
     padding: 18,
     gap: 6,
-    shadowColor: "#3c1018",
+    shadowColor: "#33101f",
     shadowOpacity: 0.08,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },
     elevation: 3,
   },
-  signLabel: { color: "#7a2430", letterSpacing: 1.2, textTransform: "uppercase", fontSize: 11, marginTop: 8 },
+  signLabel: { color: "#7a1f3f", letterSpacing: 1.2, textTransform: "uppercase", fontSize: 11, marginTop: 8 },
   signField: {
     flexDirection: "row",
     alignItems: "center",
@@ -3054,10 +3054,10 @@ const styles = StyleSheet.create({
     borderColor: "#efe4d2",
     paddingHorizontal: 14,
   },
-  signInput: { flex: 1, paddingVertical: 14, color: "#3c2a26", fontSize: 17 },
-  signButton: { marginTop: 16, backgroundColor: "#7a2430", borderRadius: 16, paddingVertical: 16, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 },
+  signInput: { flex: 1, paddingVertical: 14, color: "#38221e", fontSize: 17 },
+  signButton: { marginTop: 16, backgroundColor: "#7a1f3f", borderRadius: 16, paddingVertical: 16, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 },
   signButtonText: { color: "#fff", fontSize: 16, fontWeight: "700" },
-  signError: { color: "#7a2430", marginTop: 6 },
+  signError: { color: "#7a1f3f", marginTop: 6 },
   signHint: { color: "#8d736c", marginTop: 22, marginBottom: 10, letterSpacing: 0.4 },
   signChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   signChip: { backgroundColor: "#fff", color: "#5c463f", borderRadius: 999, overflow: "hidden", paddingHorizontal: 12, paddingVertical: 8, fontSize: 13 },
@@ -3094,17 +3094,17 @@ const styles = StyleSheet.create({
   lookHead: { paddingTop: 8, paddingHorizontal: 20, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end" },
   lookSide: { alignItems: "flex-end", gap: 2 },
   who: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 8 },
-  avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#2a0c12", alignItems: "center", justifyContent: "center" },
+  avatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: "#210a17", alignItems: "center", justifyContent: "center" },
   avatarText: { color: "#f7f1e7", fontFamily: serif, fontSize: 18 },
-  whoName: { fontFamily: serif, fontSize: 18, color: "#1b1612" },
+  whoName: { fontFamily: serif, fontSize: 18, color: "#16100d" },
   profileHero: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 10 },
   profileCopy: { flex: 1 },
-  avatarLg: { width: 64, height: 64, borderRadius: 32, backgroundColor: "#7a2430", alignItems: "center", justifyContent: "center" },
+  avatarLg: { width: 64, height: 64, borderRadius: 32, backgroundColor: "#7a1f3f", alignItems: "center", justifyContent: "center" },
   avatarLgText: { color: "#fff", fontFamily: serif, fontSize: 28 },
-  profileName: { fontFamily: serif, fontSize: 28, color: "#7a2430" },
+  profileName: { fontFamily: serif, fontSize: 28, color: "#7a1f3f" },
   statRow: { flexDirection: "row", gap: 8 },
   stat: { flex: 1, backgroundColor: "#fff", borderRadius: 18, borderWidth: 1, borderColor: "#f0e6d6", paddingVertical: 12, paddingHorizontal: 10 },
-  statNum: { fontFamily: serif, fontSize: 26, color: "#7a2430" },
+  statNum: { fontFamily: serif, fontSize: 26, color: "#7a1f3f" },
   statLabel: { color: "#6d6258", fontSize: 12, marginTop: 2 },
   menuCard: { backgroundColor: "#fff", borderRadius: 20, borderWidth: 1, borderColor: "#f0e6d6", overflow: "hidden" },
   menuRow: {
@@ -3117,19 +3117,19 @@ const styles = StyleSheet.create({
     borderBottomColor: "#efe6da",
   },
   menuLast: { borderBottomWidth: 0 },
-  menuText: { fontSize: 16, color: "#1b1612", flex: 1, paddingRight: 8 },
-  menuGo: { color: "#7a2430", fontSize: 14 },
+  menuText: { fontSize: 16, color: "#16100d", flex: 1, paddingRight: 8 },
+  menuGo: { color: "#7a1f3f", fontSize: 14 },
   signOutBtn: { marginTop: 22, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8, paddingVertical: 12, borderRadius: 14, borderWidth: 1, borderColor: "#e5c9c9", backgroundColor: "#fdf3f3" },
-  signOutText: { color: "#9c2b2b", fontWeight: "700", fontSize: 15 },
+  signOutText: { color: "#9e2b45", fontWeight: "700", fontSize: 15 },
   roleBadge: { alignSelf: "flex-start", backgroundColor: "#f3e9f5", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, marginTop: 6 },
   roleBadgeText: { color: "#5b4a8a", fontSize: 11, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase" },
   historyPad: { paddingBottom: 40 },
   histCard: { backgroundColor: "#fff", borderRadius: 20, borderWidth: 1, borderColor: "#f0e6d6", padding: 16, marginHorizontal: 20, marginTop: 10, gap: 4 },
   chartCard: { backgroundColor: "#fff", borderRadius: 20, borderWidth: 1, borderColor: "#f0e6d6", padding: 16, marginHorizontal: 20, marginTop: 8, gap: 10 },
   chartRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  chartName: { width: 72, fontSize: 14, color: "#1b1612" },
+  chartName: { width: 72, fontSize: 14, color: "#16100d" },
   chartTrack: { flex: 1, height: 14, borderRadius: 7, backgroundColor: "#e7dfd0", overflow: "hidden" },
-  chartFill: { height: "100%", borderRadius: 7, backgroundColor: "#7a2430" },
+  chartFill: { height: "100%", borderRadius: 7, backgroundColor: "#7a1f3f" },
   chartValue: { width: 78, textAlign: "right", fontSize: 13, color: "#6d6258" },
   deskPhoto: { width: "100%", height: 280, borderRadius: 12, marginBottom: 8, backgroundColor: "#f3eee4" },
   deskThumb: { width: 132, height: 168, borderRadius: 14, backgroundColor: "#efe4da" },
@@ -3157,10 +3157,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 16,
-    color: "#3c2a26",
+    color: "#38221e",
   },
   deskChip: { backgroundColor: "#fff", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
-  deskChipOn: { backgroundColor: "#7a2430" },
+  deskChipOn: { backgroundColor: "#7a1f3f" },
   deskChipText: { color: "#5c463f", fontSize: 13 },
   deskChipTextOn: { color: "#fff" },
   deskTabText: { fontSize: 9, color: "#8d736c" },
@@ -3170,7 +3170,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     paddingVertical: 14,
     paddingHorizontal: 8,
-    shadowColor: "#3c1018",
+    shadowColor: "#33101f",
     shadowOpacity: 0.06,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 4 },
@@ -3179,7 +3179,7 @@ const styles = StyleSheet.create({
   actionBusy: { opacity: 0.6 },
   actionKicker: {
     textAlign: "center",
-    color: "#a97b2f",
+    color: "#b98d2f",
     letterSpacing: 1.4,
     textTransform: "uppercase",
     fontSize: 11,
@@ -3191,26 +3191,26 @@ const styles = StyleSheet.create({
   actionIcon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", marginBottom: 2 },
   actionWhats: { backgroundColor: "#1f7a4d" },
   actionSave: { backgroundColor: "#f8efe8" },
-  actionLabel: { color: "#3c2a26", fontSize: 15, fontWeight: "700" },
+  actionLabel: { color: "#38221e", fontSize: 15, fontWeight: "700" },
   actionLabelOn: { color: "#1f7a4d" },
-  actionLabelHold: { color: "#9c2b2b" },
+  actionLabelHold: { color: "#9e2b45" },
   actionHint: { color: "#8d736c", fontSize: 12 },
-  actionNote: { textAlign: "center", color: "#7a2430", fontSize: 13, marginTop: 10 },
+  actionNote: { textAlign: "center", color: "#7a1f3f", fontSize: 13, marginTop: 10 },
   signalMini: { flexDirection: "row", gap: 6, marginTop: 8 },
   signalMiniBtn: { flex: 1, borderRadius: 999, paddingVertical: 6, alignItems: "center", backgroundColor: "#f6f1eb" },
   signalMiniText: { color: "#6d6258", fontSize: 12, fontWeight: "700" },
   signalGreen: { backgroundColor: "#1f7a4d" },
-  signalRed: { backgroundColor: "#9c2b2b" },
+  signalRed: { backgroundColor: "#9e2b45" },
   signalIdle: { backgroundColor: "#f6f1eb" },
-  histShop: { fontFamily: serif, fontSize: 22, color: "#1b1612" },
+  histShop: { fontFamily: serif, fontSize: 22, color: "#16100d" },
   histMeta: { color: "#6d6258" },
-  histTotal: { fontFamily: serif, fontSize: 22, color: "#1b1612", marginTop: 6 },
+  histTotal: { fontFamily: serif, fontSize: 22, color: "#16100d", marginTop: 6 },
   slipWhen: { color: "#8a7b70", marginTop: 8 },
-  slipBack: { textAlign: "center", color: "#7a2430", marginTop: 14, fontSize: 15 },
-  kicker: { color: "#a97b2f", letterSpacing: 2, textTransform: "uppercase", fontSize: 11 },
-  pageTitle: { fontFamily: serif, fontSize: 42, color: "#1b1612", marginTop: 2 },
+  slipBack: { textAlign: "center", color: "#7a1f3f", marginTop: 14, fontSize: 15 },
+  kicker: { color: "#b98d2f", letterSpacing: 2, textTransform: "uppercase", fontSize: 11 },
+  pageTitle: { fontFamily: serif, fontSize: 42, color: "#16100d", marginTop: 2 },
   lede: { color: "#6d6258", fontSize: 15, lineHeight: 21, paddingHorizontal: 20, marginTop: 6 },
-  back: { color: "#7a2430", fontSize: 15, paddingBottom: 8 },
+  back: { color: "#7a1f3f", fontSize: 15, paddingBottom: 8 },
   backBar: { paddingTop: 46, paddingHorizontal: 16, paddingBottom: 6, backgroundColor: "#f3eee4" },
   backBtn: { alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48 },
   backFloat: { position: "absolute", top: 50, left: 14, zIndex: 6 },
@@ -3218,13 +3218,13 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 23,
-    backgroundColor: "#2a0c12",
+    backgroundColor: "#210a17",
     borderWidth: 2,
     borderColor: "#f7f1e7",
     alignItems: "center",
     justifyContent: "center",
     elevation: 4,
-    shadowColor: "#1b1612",
+    shadowColor: "#16100d",
     shadowOpacity: 0.25,
     shadowRadius: 6,
     shadowOffset: { width: 0, height: 2 },
@@ -3238,10 +3238,10 @@ const styles = StyleSheet.create({
     borderColor: "#f7f1e7",
     transform: [{ rotate: "45deg" }],
   },
-  backLabel: { fontSize: 17, color: "#1b1612" },
+  backLabel: { fontSize: 17, color: "#16100d" },
   kinds: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 20, paddingTop: 16 },
   kindWord: { fontFamily: serif, fontSize: 22, color: "#8a7b70" },
-  kindLive: { color: "#1b1612" },
+  kindLive: { color: "#16100d" },
   kindDot: { color: "#c4b39a", fontSize: 22 },
   store: { flex: 1, backgroundColor: "#f8f3ec" },
   navyBar: {
@@ -3254,7 +3254,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   navyIcons: { flexDirection: "row", alignItems: "center", gap: 8 },
-  navyIcon: { color: "#7a2430", fontSize: 16, fontWeight: "700" },
+  navyIcon: { color: "#7a1f3f", fontSize: 16, fontWeight: "700" },
   iconBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: "#fff", borderWidth: 1, borderColor: "#efe4d2", alignItems: "center", justifyContent: "center" },
   badge: {
     position: "absolute",
@@ -3263,20 +3263,20 @@ const styles = StyleSheet.create({
     minWidth: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: "#7a2430",
+    backgroundColor: "#7a1f3f",
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 3,
   },
   badgeText: { color: "#fff", fontSize: 10, fontWeight: "700" },
-  shopMark: { fontFamily: serif, fontSize: 30, color: "#7a2430", fontStyle: "italic", lineHeight: 30 },
+  shopMark: { fontFamily: serif, fontSize: 30, color: "#7a1f3f", fontStyle: "italic", lineHeight: 30 },
   brandLockup: { flexDirection: "row", alignItems: "center", gap: 10 },
   brandLogo: { width: 40, height: 40, borderRadius: 12, borderWidth: 1, borderColor: "#eadfd0" },
   brandSub: { color: "#8d736c", fontSize: 10, letterSpacing: 1.6, textTransform: "uppercase", marginTop: 1 },
-  wishTitle: { fontFamily: serif, fontSize: 26, color: "#7a2430" },
-  wishCount: { color: "#7a2430", fontSize: 16, fontWeight: "700", width: 38, textAlign: "center" },
+  wishTitle: { fontFamily: serif, fontSize: 26, color: "#7a1f3f" },
+  wishCount: { color: "#7a1f3f", fontSize: 16, fontWeight: "700", width: 38, textAlign: "center" },
   wishEmpty: { paddingHorizontal: 28, paddingTop: 48, alignItems: "center", gap: 10 },
-  wishEmptyTitle: { fontFamily: serif, fontSize: 28, color: "#7a2430", textAlign: "center" },
+  wishEmptyTitle: { fontFamily: serif, fontSize: 28, color: "#7a1f3f", textAlign: "center" },
   wishEmptyCopy: { color: "#6d6258", fontSize: 15, lineHeight: 22, textAlign: "center" },
   wishGo: { paddingHorizontal: 22, marginTop: 8 },
   searchWrap: { backgroundColor: "#f6f1eb", paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4 },
@@ -3290,14 +3290,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 14,
     gap: 8,
-    shadowColor: "#3c1018",
+    shadowColor: "#33101f",
     shadowOpacity: 0.06,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
     elevation: 2,
   },
-  searchGlyph: { fontSize: 16, color: "#7a2430", marginRight: 6 },
-  searchInput: { flex: 1, fontSize: 14, color: "#3c2a26", paddingVertical: 0 },
+  searchGlyph: { fontSize: 16, color: "#7a1f3f", marginRight: 6 },
+  searchInput: { flex: 1, fontSize: 14, color: "#38221e", paddingVertical: 0 },
   heartTop: { fontSize: 22, color: "#111111" },
   bagHit: { alignItems: "center", marginRight: 8 },
   bagMark: { fontSize: 11, fontWeight: "700", color: "#111111" },
@@ -3316,7 +3316,7 @@ const styles = StyleSheet.create({
   titleRule: { flex: 1, height: 1, backgroundColor: "#e8c87a" },
   blockTitle: {
     textAlign: "center",
-    color: "#7a2430",
+    color: "#7a1f3f",
     fontFamily: serif,
     fontSize: 22,
     fontWeight: "700",
@@ -3335,7 +3335,7 @@ const styles = StyleSheet.create({
   shopNowPill: {
     marginTop: 8,
     alignSelf: "flex-start",
-    backgroundColor: "#a97b2f",
+    backgroundColor: "#b98d2f",
     borderRadius: 20,
     paddingHorizontal: 14,
     paddingVertical: 7,
@@ -3369,9 +3369,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     paddingHorizontal: 8,
   },
-  quadLabel: { color: "#3c2a26", fontFamily: serif, fontSize: 14, textAlign: "center" },
+  quadLabel: { color: "#38221e", fontFamily: serif, fontSize: 14, textAlign: "center" },
   viewAll: { marginHorizontal: 18, marginTop: 14, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },
-  viewAllText: { color: "#7a2430", fontSize: 15, fontWeight: "700" },
+  viewAllText: { color: "#7a1f3f", fontSize: 15, fontWeight: "700" },
   bandCard: {
     marginHorizontal: 18,
     marginTop: 12,
@@ -3383,7 +3383,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#f0e6d6",
     padding: 10,
-    shadowColor: "#3c1018",
+    shadowColor: "#33101f",
     shadowOpacity: 0.07,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 5 },
@@ -3391,13 +3391,13 @@ const styles = StyleSheet.create({
   },
   bandCover: { width: 64, height: 64, borderRadius: 14, overflow: "hidden", backgroundColor: "#f4efe6", borderWidth: 2, borderColor: "#ead9b8" },
   bandInfo: { flex: 1 },
-  bandTitle: { color: "#3c2a26", fontFamily: serif, fontSize: 17 },
+  bandTitle: { color: "#38221e", fontFamily: serif, fontSize: 17 },
   bandCount: { color: "#8d736c", fontSize: 12, marginTop: 2 },
   trendFlag: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: "#7a2430",
+    backgroundColor: "#7a1f3f",
     borderRadius: 999,
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -3410,21 +3410,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#f0e0c8",
     borderLeftWidth: 4,
-    borderLeftColor: "#a97b2f",
+    borderLeftColor: "#b98d2f",
     padding: 12,
     gap: 8,
-    shadowColor: "#3c1018",
+    shadowColor: "#33101f",
     shadowOpacity: 0.08,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
     elevation: 3,
   },
   pingHead: { flexDirection: "row", alignItems: "center", gap: 6 },
-  pingTitle: { flex: 1, color: "#3c2a26", fontWeight: "700", fontSize: 13 },
+  pingTitle: { flex: 1, color: "#38221e", fontWeight: "700", fontSize: 13 },
   pingMeta: { flexDirection: "row", alignItems: "center", gap: 10 },
   pingThumb: { width: 44, height: 56, borderRadius: 10, backgroundColor: "#f4efe6" },
-  pingTotal: { color: "#7a2430", fontWeight: "800", fontSize: 15, marginTop: 2 },
-  tabOn: { color: "#7a2430" },
+  pingTotal: { color: "#7a1f3f", fontWeight: "800", fontSize: 15, marginTop: 2 },
+  tabOn: { color: "#7a1f3f" },
   shopBar: {
     position: "absolute",
     left: 14,
@@ -3437,7 +3437,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     paddingTop: 10,
     paddingBottom: 10,
-    shadowColor: "#3c1018",
+    shadowColor: "#33101f",
     shadowOpacity: 0.12,
     shadowRadius: 16,
     shadowOffset: { width: 0, height: 8 },
@@ -3447,14 +3447,14 @@ const styles = StyleSheet.create({
   shopTabMark: { fontSize: 15, fontWeight: "700", color: "#5c463f" },
   shopTabText: { fontSize: 11, color: "#8d736c" },
   sectionRail: { paddingHorizontal: 12, gap: 10, paddingTop: 10 },
-  railLabel: { marginTop: 24, marginBottom: 4, paddingHorizontal: 18, color: "#7a2430", fontFamily: serif, fontSize: 20 },
+  railLabel: { marginTop: 24, marginBottom: 4, paddingHorizontal: 18, color: "#7a1f3f", fontFamily: serif, fontSize: 20 },
   albums: { paddingHorizontal: 18, gap: 14, paddingTop: 8, paddingBottom: 4 },
   album: { width: 64, height: 64, borderRadius: 32, overflow: "hidden", backgroundColor: "#f4efe6", borderWidth: 2, borderColor: "#eadfd0" },
   albumPhoto: { width: "100%", height: "100%" },
   albumOn: { borderWidth: 2, borderColor: "#111111" },
   albumName: { width: 64, marginTop: 6, fontSize: 11, lineHeight: 14, textAlign: "center", color: "#4a3a33" },
   emptyAlbum: { color: "#6d6258", paddingHorizontal: 20, paddingTop: 28, fontSize: 15 },
-  albumNameOn: { color: "#1b1612" },
+  albumNameOn: { color: "#16100d" },
   grid: { paddingBottom: 110, backgroundColor: "#f6f1eb" },
   gridRow: { gap: 12, paddingHorizontal: 16, marginTop: 12 },
   dealCard: {
@@ -3464,7 +3464,7 @@ const styles = StyleSheet.create({
     borderColor: "#f0e6d6",
     padding: 10,
     paddingBottom: 12,
-    shadowColor: "#3c1018",
+    shadowColor: "#33101f",
     shadowOpacity: 0.05,
     shadowRadius: 12,
     shadowOffset: { width: 0, height: 5 },
@@ -3478,7 +3478,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: 10,
     left: 10,
-    backgroundColor: "#7a2430",
+    backgroundColor: "#7a1f3f",
     borderRadius: 8,
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -3486,13 +3486,13 @@ const styles = StyleSheet.create({
   offBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "800", letterSpacing: 0.6 },
   dealBody: { paddingHorizontal: 2, paddingTop: 10, gap: 2, minHeight: 72 },
   cardPrices: { paddingHorizontal: 2, paddingBottom: 2, paddingTop: 2 },
-  salePrice: { color: "#7a2430", fontSize: 15, fontWeight: "800" },
+  salePrice: { color: "#7a1f3f", fontSize: 15, fontWeight: "800" },
   mrpPrice: { color: "#b3a494", fontSize: 11, textDecorationLine: "line-through" },
-  offInline: { color: "#7a2430", fontSize: 12, fontWeight: "800" },
-  addBtn: { marginTop: 10, backgroundColor: "#7a2430", borderRadius: 12, paddingVertical: 10, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4 },
+  offInline: { color: "#7a1f3f", fontSize: 12, fontWeight: "800" },
+  addBtn: { marginTop: 10, backgroundColor: "#7a1f3f", borderRadius: 12, paddingVertical: 10, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4 },
   qtyRow: {
     marginTop: 10,
-    backgroundColor: "#7a2430",
+    backgroundColor: "#7a1f3f",
     borderRadius: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -3520,7 +3520,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
-  tileHeartOn: { backgroundColor: "#7a2430" },
+  tileHeartOn: { backgroundColor: "#7a1f3f" },
   tileHeartMark: { fontSize: 16, color: "#111111" },
   tileFade: {
     position: "absolute",
@@ -3537,7 +3537,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 19,
-    backgroundColor: "#7a2430",
+    backgroundColor: "#7a1f3f",
     alignItems: "center",
     justifyContent: "center",
     shadowColor: "#000",
@@ -3552,7 +3552,7 @@ const styles = StyleSheet.create({
     bottom: 8,
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#7a2430",
+    backgroundColor: "#7a1f3f",
     borderRadius: 19,
     paddingHorizontal: 4,
     height: 38,
@@ -3564,9 +3564,9 @@ const styles = StyleSheet.create({
   },
   tileQtyHit: { width: 30, height: 38, alignItems: "center", justifyContent: "center" },
   tileQtyNum: { color: "#fff", fontSize: 14, fontWeight: "800", minWidth: 16, textAlign: "center" },
-  heartOn: { color: "#7a2430" },
+  heartOn: { color: "#7a1f3f" },
   tileName: { color: "#33201f", fontSize: 13, fontWeight: "700", lineHeight: 17, paddingHorizontal: 2, paddingTop: 8, minHeight: 34 },
-  brandLine: { color: "#a97b2f", fontSize: 12, letterSpacing: 1.4, textTransform: "uppercase" },
+  brandLine: { color: "#b98d2f", fontSize: 12, letterSpacing: 1.4, textTransform: "uppercase" },
   tilePrice: { color: "#e6d3ae", fontSize: 12, marginTop: 2 },
   muted: { color: "#6d6258" },
   dock: {
@@ -3574,7 +3574,7 @@ const styles = StyleSheet.create({
     left: 16,
     right: 16,
     bottom: 18,
-    backgroundColor: "#2a0c12",
+    backgroundColor: "#210a17",
     borderRadius: 22,
     paddingHorizontal: 18,
     paddingVertical: 14,
@@ -3596,7 +3596,7 @@ const styles = StyleSheet.create({
   },
   heartHit: { width: 46, height: 46, borderRadius: 23, alignItems: "center", justifyContent: "center", backgroundColor: "#fffaf3", borderWidth: 2, borderColor: "#f7f1e7" },
   heartFloat: { position: "absolute", top: 50, right: 14, zIndex: 6 },
-  heartMark: { fontSize: 22, color: "#1b1612" },
+  heartMark: { fontSize: 22, color: "#16100d" },
   stage: { backgroundColor: "#f1e9dd" },
   productScroll: { flex: 1, backgroundColor: "#f8f3ec" },
   photoPill: {
@@ -3657,21 +3657,21 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "center",
   },
-  zoomCount: { color: "#1b1612", fontSize: 15 },
+  zoomCount: { color: "#16100d", fontSize: 15 },
   zoomHint: { textAlign: "center", color: "#6d6258", marginTop: 8 },
   thumbPhoto: { borderRadius: 10, backgroundColor: "#f3eee4", borderWidth: 1, borderColor: "#e7dfd0" },
-  thumbOn: { borderWidth: 2, borderColor: "#7a2430" },
+  thumbOn: { borderWidth: 2, borderColor: "#7a1f3f" },
   productBody: { paddingBottom: 28, backgroundColor: "#f6f1eb" },
   productCopy: { paddingHorizontal: 18, paddingTop: 16, gap: 6 },
-  viewerName: { fontFamily: serif, fontSize: 32, color: "#3c2a26" },
+  viewerName: { fontFamily: serif, fontSize: 32, color: "#38221e" },
   priceRow: { flexDirection: "row", alignItems: "baseline", gap: 8, marginTop: 4 },
-  viewerPrice: { fontFamily: serif, fontSize: 28, color: "#7a2430" },
+  viewerPrice: { fontFamily: serif, fontSize: 28, color: "#7a1f3f" },
   mrp: { color: "#a89890", textDecorationLine: "line-through", fontSize: 15 },
-  offTag: { color: "#7a2430", fontSize: 15, fontWeight: "700" },
+  offTag: { color: "#7a1f3f", fontSize: 15, fontWeight: "700" },
   factRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 8 },
   fact: { backgroundColor: "#fff", color: "#5c463f", borderRadius: 999, borderWidth: 1, borderColor: "#efe4d2", paddingHorizontal: 12, paddingVertical: 6, overflow: "hidden", fontSize: 13 },
-  stockLine: { color: "#7a2430", marginTop: 2 },
-  moreLabel: { marginTop: 22, marginBottom: 4, color: "#7a2430", fontFamily: serif, fontSize: 22 },
+  stockLine: { color: "#7a1f3f", marginTop: 2 },
+  moreLabel: { marginTop: 22, marginBottom: 4, color: "#7a1f3f", fontFamily: serif, fontSize: 22 },
   moreGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 10 },
   buyBar: {
     flexDirection: "row",
@@ -3695,41 +3695,41 @@ const styles = StyleSheet.create({
     gap: 6,
     backgroundColor: "#fff",
   },
-  wishBtnOn: { borderColor: "#7a2430", backgroundColor: "#f8efe8" },
-  wishBtnText: { color: "#3c2a26", fontSize: 14, fontWeight: "600" },
-  wishBtnTextOn: { color: "#7a2430" },
-  cartBtn: { flex: 1.5, backgroundColor: "#7a2430", borderRadius: 16, alignItems: "center", justifyContent: "center", paddingVertical: 15 },
+  wishBtnOn: { borderColor: "#7a1f3f", backgroundColor: "#f8efe8" },
+  wishBtnText: { color: "#38221e", fontSize: 14, fontWeight: "600" },
+  wishBtnTextOn: { color: "#7a1f3f" },
+  cartBtn: { flex: 1.5, backgroundColor: "#7a1f3f", borderRadius: 16, alignItems: "center", justifyContent: "center", paddingVertical: 15 },
   cartBtnText: { color: "#fff", fontSize: 15, fontWeight: "700" },
   orderLink: { paddingBottom: 12, alignItems: "center", backgroundColor: "#fff" },
-  orderLinkText: { color: "#7a2430", fontSize: 14 },
+  orderLinkText: { color: "#7a1f3f", fontSize: 14 },
   shopRow: { gap: 8, paddingVertical: 8 },
   shop: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: "#e7dfd0" },
-  shopOn: { backgroundColor: "#2a0c12" },
-  shopText: { color: "#1b1612" },
+  shopOn: { backgroundColor: "#210a17" },
+  shopText: { color: "#16100d" },
   shopTextOn: { color: "#f7f1e7" },
   field: { gap: 4, marginTop: 8 },
-  input: { backgroundColor: "#fff", borderRadius: 14, borderWidth: 1, borderColor: "#eadfd2", paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: "#1b1612" },
+  input: { backgroundColor: "#fff", borderRadius: 14, borderWidth: 1, borderColor: "#eadfd2", paddingHorizontal: 14, paddingVertical: 12, fontSize: 16, color: "#16100d" },
   inputMulti: { minHeight: 76, textAlignVertical: "top" },
-  fetchBtn: { marginTop: 12, borderWidth: 1, borderColor: "#7a2430", borderRadius: 999, paddingVertical: 12, alignItems: "center" },
-  fetchBtnText: { color: "#7a2430", fontSize: 15 },
+  fetchBtn: { marginTop: 12, borderWidth: 1, borderColor: "#7a1f3f", borderRadius: 999, paddingVertical: 12, alignItems: "center" },
+  fetchBtnText: { color: "#7a1f3f", fontSize: 15 },
   locNote: { color: "#6d6258", marginTop: 8 },
   orderPad: { paddingHorizontal: 18, paddingBottom: 36, gap: 12 },
   orderLede: { color: "#6d6258", fontSize: 15, lineHeight: 21, marginBottom: 4 },
-  formError: { color: "#7a2430", marginTop: 8 },
+  formError: { color: "#7a1f3f", marginTop: 8 },
   line: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10 },
   thumb: { width: 52, height: 68, borderRadius: 10 },
   lineCopy: { flex: 1 },
-  lineName: { fontFamily: serif, fontSize: 18, color: "#1b1612" },
+  lineName: { fontFamily: serif, fontSize: 18, color: "#16100d" },
   stepper: { flexDirection: "row", alignItems: "center", gap: 8 },
-  stepMark: { fontSize: 22, color: "#7a2430", paddingHorizontal: 4 },
-  stepQty: { fontSize: 16, color: "#1b1612", minWidth: 16, textAlign: "center" },
+  stepMark: { fontSize: 22, color: "#7a1f3f", paddingHorizontal: 4 },
+  stepQty: { fontSize: 16, color: "#16100d", minWidth: 16, textAlign: "center" },
   totalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline", marginVertical: 12 },
-  total: { fontFamily: serif, fontSize: 32, color: "#1b1612" },
-  maroon: { backgroundColor: "#7a2430", borderRadius: 999, paddingVertical: 16, alignItems: "center", marginTop: 8 },
+  total: { fontFamily: serif, fontSize: 32, color: "#16100d" },
+  maroon: { backgroundColor: "#7a1f3f", borderRadius: 999, paddingVertical: 16, alignItems: "center", marginTop: 8 },
   maroonText: { color: "#f7f1e7", fontSize: 16 },
   off: { opacity: 0.4 },
   slipPage: { paddingHorizontal: 20, paddingTop: 8 },
   slip: { marginTop: 18, backgroundColor: "#fffaf3", borderRadius: 24, padding: 22, gap: 8 },
-  slipBrand: { fontFamily: serif, fontSize: 36, color: "#1b1612" },
-  slipLine: { fontSize: 16, color: "#1b1612", lineHeight: 22 },
+  slipBrand: { fontFamily: serif, fontSize: 36, color: "#16100d" },
+  slipLine: { fontSize: 16, color: "#16100d", lineHeight: 22 },
 });
