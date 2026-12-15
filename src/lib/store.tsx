@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -32,6 +33,26 @@ import { freshRoute } from "./live";
 const STORAGE_KEY = "sutra-house-v1";
 const SESSION_KEY = "sutra-session";
 const SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
+
+type RemoteLogin = {
+  id: string;
+  name: string;
+  role: Role;
+  phone: string;
+  area: string;
+  perms?: string[];
+};
+
+function remoteRole(role: unknown, fallback: Role): Role {
+  return role === "super" || role === "admin" || role === "user" || role === "sales" ? role : fallback;
+}
+
+function personTitle(role: Role) {
+  if (role === "admin") return "Admin";
+  if (role === "user") return "Customer";
+  if (role === "super") return "Super admin";
+  return "Sales";
+}
 
 function readSession(): string | null {
   try {
@@ -88,7 +109,7 @@ interface House {
   remote: Record<string, Ping>;
   tray: TrayLine[];
   enter: (id: string) => void;
-  signIn: (id: string, pin: string) => { person?: Person; error?: string };
+  signIn: (id: string, pin: string) => Promise<{ person?: Person; error?: string }>;
   leave: () => void;
   addToTray: (productId: string) => string | null;
   setTrayQty: (productId: string, qty: number) => void;
@@ -227,6 +248,65 @@ export function Providers({ children }: { children: React.ReactNode }) {
     : null;
   sessionRef.current = session;
 
+  const applyRemotePeople = useCallback((records: RemoteLogin[]) => {
+    const current = dataRef.current;
+    const people = [...current.people];
+    const merged: Person[] = [];
+    let changed = false;
+    for (const remote of records) {
+      if (!remote?.id) continue;
+      const remoteDigits = phoneDigits(remote.phone ?? "").slice(-10);
+      const index = people.findIndex(
+        (person) =>
+          person.id.toLowerCase() === remote.id.toLowerCase() ||
+          (remoteDigits.length >= 10 && phoneDigits(person.phone).slice(-10) === remoteDigits),
+      );
+      const perms = Array.isArray(remote.perms) ? (remote.perms as Permission[]) : undefined;
+      if (index >= 0) {
+        const prev = people[index];
+        const role = remoteRole(remote.role, prev.role);
+        const next: Person = {
+          ...prev,
+          name: remote.name?.trim() || prev.name,
+          role,
+          phone: remote.phone?.trim() || prev.phone,
+          area: remote.area?.trim() || prev.area,
+          title: personTitle(role),
+          perms: perms ?? prev.perms,
+        };
+        if (JSON.stringify(next) !== JSON.stringify(prev)) {
+          people[index] = next;
+          changed = true;
+        }
+        merged.push(people[index]);
+      } else {
+        const role = remoteRole(remote.role, "sales");
+        const area = remote.area?.trim() || "Surat";
+        const person: Person = {
+          id: remote.id,
+          name: remote.name?.trim() || remote.id,
+          role,
+          phone: remote.phone?.trim() || "",
+          area,
+          title: personTitle(role),
+          pin: "",
+          route: role === "sales" ? freshRoute(area) : [],
+          perms,
+        };
+        people.push(person);
+        changed = true;
+        merged.push(person);
+      }
+    }
+    if (changed) {
+      const nextData = { ...current, people };
+      dataRef.current = nextData;
+      setData(nextData);
+      persist(nextData);
+    }
+    return merged;
+  }, []);
+
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -244,10 +324,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
       setData(next);
       persist(next);
       setSessionId(readSession());
+      fetch("/api/logins")
+        .then((response) => (response.ok ? response.json() : null))
+        .then((payload: { people?: RemoteLogin[] } | null) => {
+          if (payload?.people?.length) applyRemotePeople(payload.people);
+        })
+        .catch(() => {
+          /* keep the local copy when the server is unreachable */
+        });
     } finally {
       setReady(true);
     }
-  }, []);
+  }, [applyRemotePeople]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -347,16 +435,44 @@ export function Providers({ children }: { children: React.ReactNode }) {
         setSessionId(id);
         writeSession(id);
       },
-      signIn: (id, pin) => {
+      signIn: async (id, pin) => {
         const digits = id.replace(/\D/g, "").slice(-10);
         const code = pin.trim();
-        const person = dataRef.current.people.find(
+        const lookup = digits.length >= 10 ? digits : id.trim();
+        const local = dataRef.current.people.find(
           (item) => phoneDigits(item.phone).slice(-10) === digits || item.id.toLowerCase() === id.trim().toLowerCase(),
         );
-        if (!person || person.pin !== code) return { error: "That phone number and PIN do not match." };
-        setSessionId(person.id);
-        writeSession(person.id);
-        return { person };
+        const acceptLocal = () => {
+          if (local && local.pin === code) {
+            setSessionId(local.id);
+            writeSession(local.id);
+            return { person: local };
+          }
+          return null;
+        };
+        try {
+          const response = await fetch("/api/logins", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ phone: lookup, pin: code }),
+          });
+          if (response.ok) {
+            const payload = (await response.json()) as { person?: RemoteLogin };
+            if (payload.person) {
+              const [person] = applyRemotePeople([payload.person]);
+              if (person) {
+                setSessionId(person.id);
+                writeSession(person.id);
+                return { person };
+              }
+            }
+          } else if (response.status === 400 || response.status === 401) {
+            return acceptLocal() ?? { error: "That phone number and PIN do not match." };
+          }
+        } catch {
+          /* server unreachable — fall back to the local copy */
+        }
+        return acceptLocal() ?? { error: "That phone number and PIN do not match." };
       },
       leave: () => {
         setSessionId(null);
@@ -638,7 +754,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         setRemote({});
       },
     };
-  }, [data, gps, gpsError, ready, remote, session, tray]);
+  }, [applyRemotePeople, data, gps, gpsError, ready, remote, session, tray]);
 
   return <HouseContext.Provider value={api}>{children}</HouseContext.Provider>;
 }

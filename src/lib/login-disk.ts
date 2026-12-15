@@ -39,6 +39,18 @@ function publicPerson(person: LoginRecord) {
   };
 }
 
+export async function listLogins() {
+  const seen = new Set<string>();
+  const people = [...(await extras()), ...seedLogins]
+    .filter((person) => {
+      if (seen.has(person.id)) return false;
+      seen.add(person.id);
+      return true;
+    })
+    .map(publicPerson);
+  return people;
+}
+
 export async function findLogin(phone: string, pin: string) {
   const digits = phoneDigits(phone).slice(-10);
   const code = pin.trim();

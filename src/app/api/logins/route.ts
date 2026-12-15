@@ -1,17 +1,26 @@
 import { NextResponse } from "next/server";
-import { findLogin, saveLogin } from "@/lib/login-disk";
+import { findLogin, listLogins, saveLogin } from "@/lib/login-disk";
 
 export const dynamic = "force-dynamic";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "POST,PUT,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PUT,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
   "Cache-Control": "no-store",
 };
 
 export function OPTIONS() {
   return new NextResponse(null, { headers });
+}
+
+export async function GET() {
+  try {
+    return NextResponse.json({ people: await listLogins() }, { headers });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not load logins.";
+    return NextResponse.json({ error: message }, { status: 503, headers });
+  }
 }
 
 export async function POST(request: Request) {

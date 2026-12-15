@@ -12,12 +12,17 @@ export default function Gate() {
   const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   if (!ready) return <Boot />;
 
-  function submit(event: React.FormEvent) {
+  async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const result = signIn(phone, pin);
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const result = await signIn(phone, pin);
+    setBusy(false);
     if (!result.person) {
       setError(result.error ?? "Could not sign in.");
       return;
@@ -65,8 +70,8 @@ export default function Gate() {
             />
           </label>
           {error ? <p className="notice">{error}</p> : null}
-          <button className="btn primary" type="submit">
-            Sign in
+          <button className="btn primary" type="submit" disabled={busy}>
+            {busy ? "Checking…" : "Sign in"}
           </button>
         </form>
         <p className="gate-hint">
