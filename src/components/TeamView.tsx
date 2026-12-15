@@ -26,7 +26,8 @@ export function TeamView() {
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
   const sales = people.filter((person) => person.role === "sales");
-  const desk = people.filter((person) => person.role !== "sales");
+  const customers = people.filter((person) => person.role === "user");
+  const desk = people.filter((person) => person.role === "super" || person.role === "admin");
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -36,17 +37,16 @@ export function TeamView() {
       setMade(null);
       return;
     }
-    const id = loginId.trim().toLowerCase();
     try {
       await fetch("/api/logins", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, name: name.trim(), role, area, pin }),
+        body: JSON.stringify({ id: loginId.trim().toLowerCase() || undefined, name: name.trim(), role, phone, area, pin: pin || undefined }),
       });
     } catch {
       /* the website login is already saved in this browser */
     }
-    setMade(`${name.trim()} signs in with ID ${id} and PIN ${pin}.`);
+    setMade(`${name.trim()} signs in with phone ${phone.trim()} and PIN ${pin.trim() || phone.replace(/\D/g, "").slice(-4)}.`);
     setName("");
     setLoginId("");
     setPhone("");
@@ -82,7 +82,7 @@ export function TeamView() {
               <div>
                 <strong>{person.name}</strong>
                 <p>
-                  ID {person.id} · {person.area}
+                  {person.phone} · {person.area}
                 </p>
                 <small>
                   {ping ? modeLabel(ping.mode) : "On the route"}
@@ -93,6 +93,21 @@ export function TeamView() {
           );
         })}
       </div>
+      <h2 className="section-label">Customers</h2>
+      <div className="people">
+        {customers.length === 0 ? <p className="empty">No customer logins yet.</p> : null}
+        {customers.map((person) => (
+          <Link key={person.id} href={`/team/${person.id}`} className="person-card plain">
+            <div>
+              <strong>{person.name}</strong>
+              <p>
+                {person.phone} · {person.area}
+              </p>
+              <small>{roleLabel(person.role)}</small>
+            </div>
+          </Link>
+        ))}
+      </div>
       <h2 className="section-label">The desk</h2>
       <div className="people desk">
         {desk.map((person) => (
@@ -100,7 +115,7 @@ export function TeamView() {
             <div>
               <strong>{person.name}</strong>
               <p>
-                ID {person.id} · {roleLabel(person.role)}
+                {person.phone} · {roleLabel(person.role)}
               </p>
               <small>{person.area}</small>
             </div>
@@ -111,7 +126,7 @@ export function TeamView() {
       <form className="panel" onSubmit={submit}>
         <div className="panel-head">
           <h2>Create a login</h2>
-          <p>They type this ID and PIN. Nothing is chosen from a list. Sales open the showroom. Admin stays on the desk.</p>
+          <p>They sign in with their phone number and a 4-digit PIN. Sales and customers open the showroom. Admin stays on the desk.</p>
         </div>
         <div className="form-grid">
           <label className="field">
@@ -119,24 +134,29 @@ export function TeamView() {
             <input value={name} onChange={(event) => setName(event.target.value)} />
           </label>
           <label className="field">
-            <span>Login ID</span>
+            <span>Phone · login</span>
+            <input
+              value={phone}
+              inputMode="tel"
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="98XXX XXXXX"
+            />
+          </label>
+          <label className="field">
+            <span>Login ID · optional</span>
             <input
               value={loginId}
               autoCapitalize="none"
               onChange={(event) => setLoginId(event.target.value.toLowerCase())}
-              placeholder="riya"
+              placeholder="auto from phone"
             />
-          </label>
-          <label className="field">
-            <span>Phone</span>
-            <input value={phone} onChange={(event) => setPhone(event.target.value)} />
           </label>
           <label className="field">
             <span>Area</span>
             <input value={area} onChange={(event) => setArea(event.target.value)} placeholder="Ring Road" />
           </label>
           <label className="field">
-            <span>PIN</span>
+            <span>PIN · blank = last 4 of phone</span>
             <input
               inputMode="numeric"
               maxLength={4}
@@ -149,6 +169,7 @@ export function TeamView() {
             <span>Role</span>
             <select value={role} onChange={(event) => setRole(event.target.value as Role)}>
               <option value="sales">Sales</option>
+              <option value="user">Customer</option>
               <option value="admin">Admin</option>
             </select>
           </label>

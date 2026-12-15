@@ -2,12 +2,14 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
 import { Boot, useHouse } from "@/lib/store";
+import { isFieldRole } from "@/lib/format";
 
 export default function Gate() {
   const router = useRouter();
   const { ready, signIn } = useHouse();
-  const [loginId, setLoginId] = useState("");
+  const [phone, setPhone] = useState("");
   const [pin, setPin] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -15,39 +17,40 @@ export default function Gate() {
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
-    const result = signIn(loginId, pin);
+    const result = signIn(phone, pin);
     if (!result.person) {
       setError(result.error ?? "Could not sign in.");
       return;
     }
-    router.push(result.person.role === "sales" ? "/showroom" : "/floor");
+    router.push(isFieldRole(result.person.role) ? "/showroom" : "/floor");
   }
 
   return (
     <main className="gate">
       <section className="gate-story">
+        <Image src="/logo.jpg" alt="Bhavani" width={72} height={72} className="gate-logo" />
         <p className="gate-kicker">Shree Bhavani Sari</p>
         <div>
           <h1>Bhavani</h1>
           <p>
-            Type the login ID you were given, then the PIN. Super admin and admin open the floor.
-            Sales opens the showroom.
+            Sign in with the mobile number registered with us, then your 4-digit PIN.
+            Sales and customers open the showroom. The desk team opens the floor.
           </p>
         </div>
         <p className="gate-foot">Surat · sarees & dresses</p>
       </section>
       <section className="gate-list">
-        <h2>Sign in</h2>
-        <p className="gate-count">Use your login ID. There is no list to pick from.</p>
+        <h2>Welcome back</h2>
+        <p className="gate-count">Your phone number is your login. No ID to remember.</p>
         <form className="gate-form" onSubmit={submit}>
           <label className="field">
-            <span>Login ID</span>
+            <span>Mobile number</span>
             <input
-              autoComplete="username"
-              autoCapitalize="none"
-              value={loginId}
-              onChange={(event) => setLoginId(event.target.value)}
-              placeholder="meera"
+              autoComplete="tel"
+              inputMode="tel"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value.replace(/[^\d\s+]/g, ""))}
+              placeholder="98XXX XXXXX"
             />
           </label>
           <label className="field">
@@ -67,11 +70,11 @@ export default function Gate() {
           </button>
         </form>
         <p className="gate-hint">
-          Super admin ID <b>super</b> · PIN <b>0001</b>
+          Desk line <b>98250 10001</b> · PIN <b>0001</b>
           <br />
-          Admin ID <b>admin</b> · PIN <b>0002</b>
+          Sales line <b>98250 11011</b> · PIN <b>1011</b>
           <br />
-          Sales ID <b>meera</b> · PIN <b>1011</b>
+          Customer line <b>98765 00001</b> · PIN <b>0001</b>
         </p>
       </section>
     </main>

@@ -29,7 +29,7 @@ import { photoOf, photosOf } from "./src/photos";
 
 type Page = "gallery" | "viewer" | "wishlist" | "cart" | "order" | "slip" | "profile" | "history" | "desk";
 
-type Rep = { id: string; name: string; area: string; phone: string; role: "super" | "admin" | "sales" };
+type Rep = { id: string; name: string; area: string; phone: string; role: "super" | "admin" | "sales" | "user" };
 
 const deskLogins: Rep[] = [
   { id: "super", name: "Ananya Shah", area: "All territories", phone: "98250 10001", role: "super" },
@@ -149,7 +149,7 @@ export default function App() {
   const [profilePhone, setProfilePhone] = useState("");
   const [profileArea, setProfileArea] = useState("");
   const [profileNote, setProfileNote] = useState<string | null>(null);
-  const [loginId, setLoginId] = useState("");
+  const [loginPhone, setLoginPhone] = useState("");
   const [pin, setPin] = useState("");
   const [signError, setSignError] = useState<string | null>(null);
   const [page, setPage] = useState<Page>("gallery");
@@ -216,7 +216,7 @@ export default function App() {
           if (saved.person && saved.at && Date.now() - saved.at < 30 * 24 * 60 * 60 * 1000) {
             if (live) {
               setPerson(saved.person);
-              if (saved.person.role === "sales") setHistory(orderBook.get(saved.person.id) ?? []);
+              if (saved.person.role === "sales" || saved.person.role === "user") setHistory(orderBook.get(saved.person.id) ?? []);
             }
           } else {
             await FileSystem.deleteAsync(sessionFile, { idempotent: true });
@@ -320,7 +320,7 @@ export default function App() {
   }, [page, postcode]);
 
   useEffect(() => {
-    if (!person || person.role === "sales") return;
+    if (!person || person.role === "sales" || person.role === "user") return;
     let live = true;
     async function pull() {
       try {
@@ -412,7 +412,8 @@ export default function App() {
   }, []);
 
   const catalogBusy = reached === null;
-  const shelf = person?.role === "sales" ? library.filter((item) => !item.held && item.stock > 0) : library;
+  const fieldLogin = person?.role === "sales" || person?.role === "user";
+  const shelf = fieldLogin ? library.filter((item) => !item.held && item.stock > 0) : library;
 
   const albums = useMemo(() => {
     const rows = remoteCategories.map((item) => ({
@@ -422,7 +423,7 @@ export default function App() {
       ground: item.ground,
       cover: catalogBusy ? null : (shelf.find((shot) => shot.collectionId === item.id) ?? null),
     }));
-    return person?.role === "sales" ? rows.filter((item) => item.cover || catalogBusy) : rows;
+    return fieldLogin ? rows.filter((item) => item.cover || catalogBusy) : rows;
   }, [catalogBusy, person, remoteCategories, shelf]);
 
   const activeAlbum = albums.find((item) => item.id === collectionId) ?? albums[0];
@@ -603,13 +604,13 @@ export default function App() {
   }
 
   async function enter() {
-    const id = loginId.trim().toLowerCase();
+    const digits = loginPhone.replace(/\D/g, "").slice(-10);
     const code = pin.trim();
-    const local = sales.find((item) => item.id === id);
+    const tail = (value: string) => value.replace(/\D/g, "").slice(-10);
+    const local = sales.find((item) => tail(item.phone) === digits);
     if (local) {
-      const localPin = local.phone.replace(/\D/g, "").slice(-4);
-      if (localPin !== code) {
-        setSignError("That ID and PIN do not match.");
+      if (local.phone.replace(/\D/g, "").slice(-4) !== code) {
+        setSignError("That phone number and PIN do not match.");
         return;
       }
       setPerson({ id: local.id, name: local.name, area: local.area, phone: local.phone, role: "sales" });
@@ -618,10 +619,10 @@ export default function App() {
       setSignError(null);
       return;
     }
-    const desk = deskLogins.find((item) => item.id === id);
+    const desk = deskLogins.find((item) => tail(item.phone) === digits);
     if (desk) {
       if (desk.phone.replace(/\D/g, "").slice(-4) !== code) {
-        setSignError("That ID and PIN do not match.");
+        setSignError("That phone number and PIN do not match.");
         return;
       }
       setPerson(desk);
@@ -629,9 +630,9 @@ export default function App() {
       setSignError(null);
       return;
     }
-    const remote = await checkLogin(id, code);
+    const remote = await checkLogin(loginPhone, code);
     if (!remote) {
-      setSignError("That ID and PIN do not match.");
+      setSignError("That phone number and PIN do not match.");
       return;
     }
     if (remote.role === "super" || remote.role === "admin") {
@@ -639,20 +640,25 @@ export default function App() {
         id: remote.id,
         name: remote.name,
         area: remote.area,
-        phone: "",
-        role: remote.role === "super" ? "super" : "admin",
+        phone: remote.phone ?? "",
+        role: remote.role,
       });
       setPage("desk");
       setSignError(null);
       return;
     }
-    if (remote.role !== "sales") {
-      setSignError("That ID and PIN do not match.");
+    if (remote.role !== "sales" && remote.role !== "user") {
+      setSignError("That phone number and PIN do not match.");
       return;
     }
-    setPerson({ id: remote.id, name: remote.name, area: remote.area, phone: "", role: "sales" });
+    const role = remote.role;
+    setPerson({ id: remote.id, name: remote.name, area: remote.area, phone: remote.phone ?? "", role });
     setHistory(orderBook.get(remote.id) ?? []);
     setPlace(remote.area);
+    if (role === "user") {
+      setBuyer(remote.name);
+      setShop("Bhavani app");
+    }
     setSignError(null);
   }
 
@@ -686,19 +692,19 @@ export default function App() {
         <View style={[styles.signBlob, styles.signBlobC]} pointerEvents="none" />
         <ScrollView contentContainerStyle={styles.signScroll} keyboardShouldPersistTaps="handled">
           <Image source={appLogo} style={styles.signLogo} />
-          <Text style={styles.signKicker}>The house on the road</Text>
+          <Text style={styles.signKicker}>Shree Bhavani Sari</Text>
           <Text style={styles.signHero}>Bhavani</Text>
-          <Text style={styles.signCopy}>Sign in with the ID and PIN you were given. Sales opens the shop. Super and admin open the desk.</Text>
+          <Text style={styles.signCopy}>Enter the mobile number registered with us, then your 4-digit PIN. Sales and customers open the shop. The desk team opens the floor.</Text>
           <View style={styles.signCard}>
-            <Text style={styles.signLabel}>Login ID</Text>
+            <Text style={styles.signLabel}>Mobile number</Text>
             <View style={styles.signField}>
-              <Ionicons name="person-outline" size={18} color="#7a2430" />
+              <Ionicons name="call-outline" size={18} color="#7a2430" />
               <TextInput
-                value={loginId}
-                onChangeText={setLoginId}
-                autoCapitalize="none"
+                value={loginPhone}
+                onChangeText={setLoginPhone}
+                keyboardType="phone-pad"
                 autoCorrect={false}
-                placeholder="meera"
+                placeholder="98XXX XXXXX"
                 placeholderTextColor="#b09a92"
                 style={styles.signInput}
               />
@@ -720,13 +726,14 @@ export default function App() {
             {signError ? <Text style={styles.signError}>{signError}</Text> : null}
             <Pressable style={styles.signButton} onPress={() => void enter()}>
               <Text style={styles.signButtonText}>Sign in</Text>
+              <Ionicons name="arrow-forward" size={18} color="#fff" />
             </Pressable>
           </View>
-          <Text style={styles.signHint}>Try one of these</Text>
+          <Text style={styles.signHint}>Demo lines — desk, sales, customer</Text>
           <View style={styles.signChips}>
-            <Text style={styles.signChip}>super · 0001</Text>
-            <Text style={styles.signChip}>admin · 0002</Text>
-            <Text style={styles.signChip}>meera · 1011</Text>
+            <Text style={styles.signChip}>98250 10001 · 0001</Text>
+            <Text style={styles.signChip}>98250 11011 · 1011</Text>
+            <Text style={styles.signChip}>98765 00001 · 0001</Text>
           </View>
         </ScrollView>
       </View>
@@ -747,10 +754,12 @@ export default function App() {
     }
   }
 
-  if (person.role !== "sales") {
+  if (person.role === "super" || person.role === "admin") {
     return (
       <DeskHouse
         role={person.role}
+        name={person.name}
+        phone={person.phone}
         onOut={signOut}
         library={library}
         categories={remoteCategories}
@@ -805,7 +814,7 @@ export default function App() {
           <BackButton onPress={goBack} />
         </View>
         <ScrollView style={styles.fill} contentContainerStyle={styles.pad}>
-          <Text style={styles.kicker}>For this client</Text>
+          <Text style={styles.kicker}>{person.role === "user" ? "Your bag" : "For this client"}</Text>
           <Text style={styles.pageTitle}>Cart</Text>
           {lines.length === 0 ? (
             <Text style={styles.orderLede}>Nothing in the cart. Open a cloth and tap Add to cart.</Text>
@@ -857,12 +866,16 @@ export default function App() {
           <Text style={styles.wishCount}>{count}</Text>
         </View>
         <ScrollView style={styles.fill} contentContainerStyle={styles.orderPad} keyboardShouldPersistTaps="handled">
-          <Text style={styles.orderLede}>Write the client and the full address. Use this location fills the street, area, city, and pin.</Text>
+          <Text style={styles.orderLede}>
+            {person.role === "user"
+              ? "Confirm your delivery address. The house packs and dispatches once the order is in."
+              : "Write the client and the full address. Use this location fills the street, area, city, and pin."}
+          </Text>
           <View style={styles.signCard}>
-            <Text style={styles.signLabel}>Client</Text>
-            <Field label="Name" value={buyer} onChange={setBuyer} />
-            <Field label="Shop" value={shop} onChange={setShop} />
-            <Text style={styles.signLabel}>Address</Text>
+            <Text style={styles.signLabel}>{person.role === "user" ? "Deliver to" : "Client"}</Text>
+            {person.role === "user" ? null : <Field label="Name" value={buyer} onChange={setBuyer} />}
+            {person.role === "user" ? null : <Field label="Shop" value={shop} onChange={setShop} />}
+            <Text style={[styles.signLabel, { marginTop: 8 }]}>Address</Text>
             <Field label="Street, building" value={address} onChange={setAddress} multiline />
             <Field label="Area" value={place} onChange={setPlace} />
             <Field label="City" value={city} onChange={setCity} />
@@ -875,6 +888,7 @@ export default function App() {
           </View>
           {formError ? <Text style={styles.formError}>{formError}</Text> : null}
           <View style={styles.signCard}>
+            <Text style={styles.signLabel}>Your pieces</Text>
             {lines.map((line) => (
               <View key={line.shot.id} style={styles.line}>
                 <Image source={line.shot.source} style={styles.thumb} />
@@ -933,7 +947,7 @@ export default function App() {
               setPage("slip");
             }}
           >
-            <Text style={styles.signButtonText}>Place this order</Text>
+            <Text style={styles.signButtonText}>{person.role === "user" ? "Place my order" : "Place this order"}</Text>
           </Pressable>
         </ScrollView>
       </View>
@@ -960,7 +974,10 @@ export default function App() {
             </View>
             <View style={styles.profileCopy}>
               <Text style={styles.profileName}>{person.name}</Text>
-              <Text style={styles.muted}>ID {person.id}</Text>
+              <Text style={styles.muted}>{person.phone || `ID ${person.id}`}</Text>
+              <View style={styles.roleBadge}>
+                <Text style={styles.roleBadgeText}>{person.role === "user" ? "Customer" : "Sales"}</Text>
+              </View>
             </View>
           </View>
           <View style={styles.statRow}>
@@ -984,7 +1001,7 @@ export default function App() {
             </Pressable>
           </View>
           <View style={styles.signCard}>
-            <Text style={styles.signLabel}>Required</Text>
+            <Text style={styles.signLabel}>Delivery details</Text>
             <Field
               label="Phone · required"
               value={profilePhone}
@@ -1010,6 +1027,7 @@ export default function App() {
           </View>
           <View style={styles.menuCard}>
             <Pressable style={styles.menuRow} onPress={() => setPage("history")}>
+              <Ionicons name="receipt-outline" size={18} color="#7a2430" style={{ marginRight: 10 }} />
               <Text style={styles.menuText}>Order history</Text>
               <Ionicons name="chevron-forward" size={18} color="#7a2430" />
             </Pressable>
@@ -1020,14 +1038,20 @@ export default function App() {
                 setPage("wishlist");
               }}
             >
+              <Ionicons name="heart-outline" size={18} color="#7a2430" style={{ marginRight: 10 }} />
               <Text style={styles.menuText}>Wishlist</Text>
               <Ionicons name="chevron-forward" size={18} color="#7a2430" />
             </Pressable>
             <Pressable style={[styles.menuRow, styles.menuLast]} onPress={openCart}>
+              <Ionicons name="bag-handle-outline" size={18} color="#7a2430" style={{ marginRight: 10 }} />
               <Text style={styles.menuText}>Cart</Text>
               <Ionicons name="chevron-forward" size={18} color="#7a2430" />
             </Pressable>
           </View>
+          <Pressable style={styles.signOutBtn} onPress={signOut}>
+            <Ionicons name="log-out-outline" size={18} color="#9c2b2b" />
+            <Text style={styles.signOutText}>Sign out</Text>
+          </Pressable>
         </ScrollView>
       </View>
     );
@@ -1625,16 +1649,16 @@ export default function App() {
   );
 }
 
-type DeskTab = "floor" | "showroom" | "collections" | "sections" | "orders" | "places" | "team";
+type DeskTab = "floor" | "showroom" | "collections" | "orders" | "places" | "team" | "profile";
 
 const DESK_TABS: { id: DeskTab; label: string; icon: keyof typeof Ionicons.glyphMap; color: string }[] = [
   { id: "floor", label: "Floor", icon: "speedometer-outline", color: "#7a2430" },
   { id: "showroom", label: "Showroom", icon: "storefront-outline", color: "#3d5a80" },
   { id: "collections", label: "Collections", icon: "albums-outline", color: "#a97b2f" },
-  { id: "sections", label: "Sections", icon: "grid-outline", color: "#8a4b6b" },
   { id: "orders", label: "Orders", icon: "receipt-outline", color: "#3f6b4f" },
   { id: "places", label: "Places", icon: "location-outline", color: "#b5651d" },
   { id: "team", label: "Team", icon: "people-outline", color: "#5b4a8a" },
+  { id: "profile", label: "Account", icon: "person-outline", color: "#4a5568" },
 ];
 
 function sameDay(at: string) {
@@ -1749,6 +1773,8 @@ function HoldSignal({ held, onHold, compact }: { held: boolean; onHold: (held: b
 
 function DeskHouse({
   role,
+  name,
+  phone,
   onOut,
   library,
   categories,
@@ -1758,6 +1784,8 @@ function DeskHouse({
   onHold,
 }: {
   role: Rep["role"];
+  name: string;
+  phone: string;
   onOut: () => void;
   library: Shot[];
   categories: HouseCategory[];
@@ -1823,7 +1851,7 @@ function DeskHouse({
   }, [collectionId, openOrderId, personId, pieceId, tab]);
 
   useEffect(() => {
-    if (tab !== "sections" || secRows !== null) return;
+    if (tab !== "profile" || secRows !== null) return;
     let live = true;
     void fetch(`${houseOrigin()}/api/sections`)
       .then((response) => response.json())
@@ -1873,7 +1901,7 @@ function DeskHouse({
     setPersonId(null);
     setOpenOrderId(null);
     setQuery("");
-    if (next === "sections") setSecRows(null);
+    if (next === "profile") setSecRows(null);
   }
 
   function openCollection(id: string) {
@@ -2024,6 +2052,7 @@ function DeskHouse({
             ["orders", "Orders", orders.length === 0 ? "None from a sales phone yet" : `${orders.length} in the book`],
             ["places", "Places", "Where each order was written"],
             ["team", "Team", `${sales.length} on the road`],
+            ["profile", "Account", "Phone, home bands, sign out"],
           ] as const
         ).map(([id, label, copy]) => (
           <Pressable key={id} style={styles.deskLink} onPress={() => go(id)}>
@@ -2047,6 +2076,8 @@ function DeskHouse({
           })}
         </View>
         <DeskBars orders={orders} />
+        <DeskDays orders={orders} />
+        <DeskPlaces orders={orders} />
       </View>
     );
   } else if (tab === "showroom") {
@@ -2234,11 +2265,16 @@ function DeskHouse({
         })}
       </View>
     );
-  } else if (tab === "sections") {
+  } else if (tab === "profile") {
     body = (
       <View style={{ gap: 12 }}>
+        <View style={styles.signCard}>
+          <Text style={styles.signLabel}>{role === "super" ? "Super admin" : "Admin"}</Text>
+          <Text style={styles.profileName}>{name}</Text>
+          <Text style={styles.muted}>{phone ? `${phone} · ` : ""}{role === "super" ? "All territories" : "Catalog desk"}</Text>
+        </View>
         <Text style={styles.orderLede}>
-          Bands on the sales phone home screen. Name a band and pick the category whose cloth fills it. Sales phones pick this up within a few seconds.
+          Home bands on the sales and customer phones. Name a band and pick the category whose cloth fills it. Phones pick this up within a few seconds.
         </Text>
         {secRows === null ? (
           <Text style={styles.orderLede}>Loading the bands…</Text>
@@ -2320,6 +2356,13 @@ function DeskHouse({
             </Pressable>
           </>
         )}
+        <Pressable style={styles.deskLink} onPress={onOut}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.menuText, { color: "#9c2b2b" }]}>Sign out</Text>
+            <Text style={styles.muted}>Back to the login screen</Text>
+          </View>
+          <Ionicons name="log-out-outline" size={18} color="#9c2b2b" />
+        </Pressable>
       </View>
     );
   } else {
@@ -2401,6 +2444,12 @@ function DeskHouse({
       <ScrollView style={styles.fill} contentContainerStyle={styles.deskPad}>
         {pings.length > 0 ? (
           <View style={{ gap: 8, marginBottom: 12 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={styles.signLabel}>{pings.length} new {pings.length === 1 ? "order" : "orders"}</Text>
+              <Pressable onPress={() => setPings([])} hitSlop={8}>
+                <Text style={{ color: "#7a2430", fontWeight: "700", fontSize: 13 }}>Clear all</Text>
+              </Pressable>
+            </View>
             {pings.map((ping) => {
               const shots = (ping.lines ?? [])
                 .map((line) => {
@@ -2480,6 +2529,68 @@ function DeskBars({ orders }: { orders: { salesName: string; total: number }[] }
       {rows.map(([name, total]) => (
         <View key={name} style={styles.chartRow}>
           <Text style={styles.chartName}>{name}</Text>
+          <View style={styles.chartTrack}>
+            <View style={[styles.chartFill, { width: `${Math.max(8, (total / peak) * 100)}%` }]} />
+          </View>
+          <Text style={styles.chartValue}>{inr(total)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function DeskDays({ orders }: { orders: DeskOrder[] }) {
+  const days = useMemo(() => {
+    const rows: { label: string; value: number }[] = [];
+    for (let index = 6; index >= 0; index -= 1) {
+      const date = new Date();
+      date.setDate(date.getDate() - index);
+      const mine = orders.filter((order) => {
+        const at = new Date(order.at);
+        return at.getFullYear() === date.getFullYear() && at.getMonth() === date.getMonth() && at.getDate() === date.getDate();
+      });
+      rows.push({
+        label: date.toLocaleDateString("en-IN", { weekday: "short" }).slice(0, 2),
+        value: mine.reduce((sum, order) => sum + order.total, 0),
+      });
+    }
+    return rows;
+  }, [orders]);
+  const peak = Math.max(...days.map((day) => day.value), 1);
+  if (days.every((day) => day.value === 0)) return null;
+  return (
+    <View style={styles.chartCard}>
+      <Text style={styles.kicker}>Booked · last 7 days</Text>
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, height: 110, paddingTop: 8 }}>
+        {days.map((day) => (
+          <View key={day.label} style={{ flex: 1, alignItems: "center", gap: 4 }}>
+            <Text style={{ fontSize: 9, color: "#8d736c" }}>{day.value > 0 ? inr(day.value) : ""}</Text>
+            <View style={{ width: "70%", height: 64, justifyContent: "flex-end" }}>
+              <View style={{ height: `${Math.max(day.value > 0 ? 6 : 0, (day.value / peak) * 100)}%`, borderRadius: 6, backgroundColor: day.value > 0 ? "#7a2430" : "#eadfce" }} />
+            </View>
+            <Text style={{ fontSize: 10, color: "#8d736c" }}>{day.label}</Text>
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+function DeskPlaces({ orders }: { orders: DeskOrder[] }) {
+  const totals = new Map<string, number>();
+  for (const order of orders) {
+    const place = (order.place || "No place").split("·")[0].trim() || "No place";
+    totals.set(place, (totals.get(place) ?? 0) + order.total);
+  }
+  const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const peak = Math.max(...rows.map((row) => row[1]), 1);
+  if (rows.length === 0) return null;
+  return (
+    <View style={styles.chartCard}>
+      <Text style={styles.kicker}>Top places</Text>
+      {rows.map(([place, total]) => (
+        <View key={place} style={styles.chartRow}>
+          <Text style={styles.chartName} numberOfLines={1}>{place}</Text>
           <View style={styles.chartTrack}>
             <View style={[styles.chartFill, { width: `${Math.max(8, (total / peak) * 100)}%` }]} />
           </View>
@@ -2817,7 +2928,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
   },
   signInput: { flex: 1, paddingVertical: 14, color: "#3c2a26", fontSize: 17 },
-  signButton: { marginTop: 16, backgroundColor: "#7a2430", borderRadius: 16, paddingVertical: 16, alignItems: "center" },
+  signButton: { marginTop: 16, backgroundColor: "#7a2430", borderRadius: 16, paddingVertical: 16, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8 },
   signButtonText: { color: "#fff", fontSize: 16, fontWeight: "700" },
   signError: { color: "#7a2430", marginTop: 6 },
   signHint: { color: "#8d736c", marginTop: 22, marginBottom: 10, letterSpacing: 0.4 },
@@ -2881,7 +2992,10 @@ const styles = StyleSheet.create({
   menuLast: { borderBottomWidth: 0 },
   menuText: { fontSize: 16, color: "#1b1612", flex: 1, paddingRight: 8 },
   menuGo: { color: "#7a2430", fontSize: 14 },
-  signOutBtn: { marginTop: 22, alignItems: "center" },
+  signOutBtn: { marginTop: 22, alignItems: "center", flexDirection: "row", justifyContent: "center", gap: 8, paddingVertical: 12, borderRadius: 14, borderWidth: 1, borderColor: "#e5c9c9", backgroundColor: "#fdf3f3" },
+  signOutText: { color: "#9c2b2b", fontWeight: "700", fontSize: 15 },
+  roleBadge: { alignSelf: "flex-start", backgroundColor: "#f3e9f5", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, marginTop: 6 },
+  roleBadgeText: { color: "#5b4a8a", fontSize: 11, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase" },
   historyPad: { paddingBottom: 40 },
   histCard: { backgroundColor: "#fff", borderRadius: 20, borderWidth: 1, borderColor: "#f0e6d6", padding: 16, marginHorizontal: 20, marginTop: 10, gap: 4 },
   chartCard: { backgroundColor: "#fff", borderRadius: 20, borderWidth: 1, borderColor: "#f0e6d6", padding: 16, marginHorizontal: 20, marginTop: 8, gap: 10 },

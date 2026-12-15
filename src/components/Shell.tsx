@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FieldOrder } from "@/lib/field-order";
-import { inr, roleLabel } from "@/lib/format";
+import { inr, isFieldRole, roleLabel } from "@/lib/format";
 import { Boot, useHouse } from "@/lib/store";
 
 const LINKS = [
@@ -28,7 +28,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   receiveRef.current = receiveFieldOrders;
 
   useEffect(() => {
-    if (!session || session.role === "sales") return;
+    if (!session || isFieldRole(session.role)) return;
     let live = true;
     async function pull() {
       try {
@@ -71,7 +71,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       pathname.startsWith("/collections") ||
       pathname.startsWith("/places") ||
       pathname.startsWith("/team");
-    if (session.role === "sales" && desk) router.replace("/showroom");
+    if (isFieldRole(session.role) && desk) router.replace("/showroom");
   }, [pathname, ready, router, session]);
 
   if (!ready || !session) return <Boot />;
@@ -80,10 +80,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/collections") ||
     pathname.startsWith("/places") ||
     pathname.startsWith("/team");
-  if (session.role === "sales" && desk) return <Boot />;
+  if (isFieldRole(session.role) && desk) return <Boot />;
 
-  const home = session.role === "sales" ? "/showroom" : "/floor";
-  const links = LINKS.filter((link) => session.role !== "sales" || !link.desk);
+  const home = isFieldRole(session.role) ? "/showroom" : "/floor";
+  const links = LINKS.filter((link) => !isFieldRole(session.role) || !link.desk);
 
   return (
     <div className="shell">
@@ -132,7 +132,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <div className="stage">
-        {session.role !== "sales" && alerts.length > 0 ? (
+        {!isFieldRole(session.role) && alerts.length > 0 ? (
           <div className="desk-alerts">
             {alerts.map((order) => (
               <article key={order.id}>

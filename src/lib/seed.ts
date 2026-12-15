@@ -168,6 +168,15 @@ function createPeople(): Person[] {
         stop(21.2344, 72.8402, "Katargam industrial"),
       ],
     },
+    {
+      id: "customer",
+      name: "Walk-in Customer",
+      role: "user",
+      phone: "98765 00001",
+      area: "Surat",
+      title: "Customer",
+      route: [],
+    },
   ].map((person): Person => ({
     ...person,
     role: person.role as Person["role"],

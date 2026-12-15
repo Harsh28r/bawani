@@ -338,10 +338,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
         writeSession(id);
       },
       signIn: (id, pin) => {
-        const key = id.trim().toLowerCase();
+        const digits = id.replace(/\D/g, "").slice(-10);
         const code = pin.trim();
-        const person = dataRef.current.people.find((item) => item.id.toLowerCase() === key);
-        if (!person || person.pin !== code) return { error: "That ID and PIN do not match." };
+        const person = dataRef.current.people.find(
+          (item) => phoneDigits(item.phone).slice(-10) === digits || item.id.toLowerCase() === id.trim().toLowerCase(),
+        );
+        if (!person || person.pin !== code) return { error: "That phone number and PIN do not match." };
         setSessionId(person.id);
         writeSession(person.id);
         return { person };
@@ -430,27 +432,31 @@ export function Providers({ children }: { children: React.ReactNode }) {
       addPerson: (input) => {
         const who = sessionRef.current;
         if (!who || who.role !== "super") return "Only the super admin can create a login.";
-        const role: Role = input.role === "admin" ? "admin" : "sales";
-        const loginId = input.loginId.trim().toLowerCase();
-        if (!input.name.trim()) return "Name the person.";
-        if (!/^[a-z][a-z0-9]{1,15}$/.test(loginId)) return "Login ID is letters and numbers, like meera.";
-        if (dataRef.current.people.some((item) => item.id.toLowerCase() === loginId)) {
-          return "That login ID is already used.";
-        }
+        const role: Role = input.role === "admin" || input.role === "user" ? input.role : "sales";
         const digits = phoneDigits(input.phone);
         if (digits.length < 10) return "Enter a 10-digit phone.";
-        if (!/^\d{4}$/.test(input.pin.trim())) return "PIN must be 4 digits.";
-        if (dataRef.current.people.some((item) => phoneDigits(item.phone) === digits)) {
+        if (dataRef.current.people.some((item) => phoneDigits(item.phone).slice(-10) === digits.slice(-10))) {
           return "That phone already has a login.";
+        }
+        const pin = input.pin.trim() || digits.slice(-4);
+        if (!/^\d{4}$/.test(pin)) return "PIN must be 4 digits.";
+        let loginId = input.loginId.trim().toLowerCase();
+        if (!loginId) loginId = role === "user" ? `c${digits.slice(-4)}` : "";
+        if (loginId && !/^[a-z][a-z0-9]{1,15}$/.test(loginId)) {
+          return "Login ID is letters and numbers, like meera.";
+        }
+        if (!loginId) return "Give this person a login ID.";
+        if (dataRef.current.people.some((item) => item.id.toLowerCase() === loginId)) {
+          return "That login ID is already used.";
         }
         const person: Person = {
           id: loginId,
           name: input.name.trim(),
           role,
           phone: input.phone.trim(),
-          pin: input.pin.trim(),
+          pin,
           area: input.area.trim() || "Surat",
-          title: role === "admin" ? "Admin" : "Sales",
+          title: role === "admin" ? "Admin" : role === "user" ? "Customer" : "Sales",
           route: role === "sales" ? freshRoute(input.area) : [],
         };
         commit({ ...dataRef.current, people: [...dataRef.current.people, person] });
@@ -461,9 +467,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
         const who = sessionRef.current;
         if (!who) return { error: "Sign in before writing an order." };
         const sales = house.people.find((person) => person.id === input.salesId);
-        if (!sales || sales.role !== "sales") return { error: "Choose the sales person writing this." };
-        if (who.role === "sales" && who.id !== sales.id) {
-          return { error: "A sales person writes orders as themselves." };
+        if (!sales || (sales.role !== "sales" && sales.role !== "user")) {
+          return { error: "Choose the person writing this." };
+        }
+        if ((who.role === "sales" || who.role === "user") && who.id !== sales.id) {
+          return { error: "A field login writes orders as themselves." };
         }
         const counter = trayRef.current;
         if (!counter.length) return { error: "The counter is empty." };

@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { MapSlot } from "@/components/MapSlot";
-import { ago, inr, isToday, kmBetween, lineTotal, modeLabel, pinColor } from "@/lib/format";
+import { ago, inr, isToday, kmBetween, lineTotal, modeLabel, pinColor, statusLabel } from "@/lib/format";
 import { SURAT } from "@/lib/live";
 import { useHouse } from "@/lib/store";
+import type { OrderStatus } from "@/lib/types";
 import { useLivePings } from "@/lib/use-live";
 
 function categoryTake(
@@ -160,6 +161,41 @@ export function FloorView() {
       .slice(0, 8);
   }, [orders]);
   const piecePeak = Math.max(...topPieces.map((piece) => piece.qty), 1);
+  const weekDays = useMemo(() => {
+    const days: { label: string; value: number; orders: number }[] = [];
+    for (let index = 6; index >= 0; index -= 1) {
+      const date = new Date();
+      date.setDate(date.getDate() - index);
+      const dayOrders = orders.filter((order) => {
+        const at = new Date(order.at);
+        return at.getFullYear() === date.getFullYear() && at.getMonth() === date.getMonth() && at.getDate() === date.getDate();
+      });
+      days.push({
+        label: date.toLocaleDateString("en-IN", { weekday: "short" }).slice(0, 2),
+        value: dayOrders.reduce((sum, order) => sum + lineTotal(order.lines), 0),
+        orders: dayOrders.length,
+      });
+    }
+    return days;
+  }, [orders]);
+  const weekPeak = Math.max(...weekDays.map((day) => day.value), 1);
+  const areaTake = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const order of orders) {
+      const place = order.place.split("·")[0].trim() || "No place";
+      totals.set(place, (totals.get(place) ?? 0) + lineTotal(order.lines));
+    }
+    return [...totals.entries()]
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value)
+      .slice(0, 8);
+  }, [orders]);
+  const statusCounts = useMemo(() => {
+    const counts = new Map<OrderStatus, number>();
+    for (const order of orders) counts.set(order.status, (counts.get(order.status) ?? 0) + 1);
+    return [...counts.entries()];
+  }, [orders]);
+  const statusPeak = Math.max(...statusCounts.map(([, count]) => count), 1);
   const clock = now
     ? new Date(now).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })
     : "";
@@ -295,6 +331,35 @@ export function FloorView() {
             .map(([label, value]) => ({ label, value }))
             .sort((a, b) => b.value - a.value)}
         />
+      </section>
+      <section className="charts">
+        <BarChart
+          kicker="Last 7 days · all orders"
+          rows={weekDays.map((day) => ({ label: day.label, value: day.value }))}
+        />
+        <BarChart
+          kicker="Top places"
+          rows={areaTake}
+        />
+        <article className="chart">
+          <p className="eyebrow">Order status</p>
+          {statusCounts.length === 0 ? <p className="empty">No orders yet.</p> : null}
+          <ol className="rank">
+            {statusCounts.map(([status, count]) => (
+              <li key={status}>
+                <b>{count}</b>
+                <span>
+                  <strong>{statusLabel(status)}</strong>
+                  <small>{count} {count === 1 ? "order" : "orders"}</small>
+                </span>
+                <i className="rank-track" aria-hidden="true">
+                  <i style={{ width: `${Math.max(6, (count / statusPeak) * 100)}%` }} />
+                </i>
+                <em>{Math.round((count / orders.length) * 100)}%</em>
+              </li>
+            ))}
+          </ol>
+        </article>
       </section>
       <section className="charts">
         <article className="chart">

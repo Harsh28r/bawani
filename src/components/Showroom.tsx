@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Fabric } from "@/components/Fabric";
-import { ago, coord, inr, lineTotal, statusLabel } from "@/lib/format";
+import { ago, coord, inr, isFieldRole, lineTotal, statusLabel } from "@/lib/format";
 import { SURAT } from "@/lib/live";
 import { useHouse } from "@/lib/store";
 import { useLivePings } from "@/lib/use-live";
@@ -23,7 +23,7 @@ export function Showroom() {
   const [shop, setShop] = useState("");
   const [buyer, setBuyer] = useState("");
   const [phone, setPhone] = useState("");
-  const [salesId, setSalesId] = useState(session?.role === "sales" ? session.id : "meera");
+  const [salesId, setSalesId] = useState(session && isFieldRole(session.role) ? session.id : "meera");
   const [place, setPlace] = useState("");
   const [note, setNote] = useState("");
   const [lat, setLat] = useState(SURAT.lat);
@@ -51,7 +51,7 @@ export function Showroom() {
   }
 
   function openWriter() {
-    const writerSales = session?.role === "sales" ? session.id : salesId;
+    const writerSales = session && isFieldRole(session.role) ? session.id : salesId;
     const ping = pings.find((item) => item.salesId === writerSales);
     setPlace(ping && ping.place !== "Live location" && !ping.place.startsWith("Toward") ? ping.place : "");
     setLat(ping?.lat ?? SURAT.lat);
@@ -78,7 +78,7 @@ export function Showroom() {
         customerId === "new"
           ? { shop, name: buyer, phone, area: place }
           : null,
-      salesId: session?.role === "sales" ? session.id : salesId,
+      salesId: session && isFieldRole(session.role) ? session.id : salesId,
       place,
       lat: gps?.lat ?? lat,
       lng: gps?.lng ?? lng,
@@ -149,7 +149,7 @@ export function Showroom() {
         <p className="eyebrow">Showroom · {session?.name}</p>
         <h1>{active ? active.name : "The house"}</h1>
         <p className="lede">{active?.story ?? "Upload a collection from the desk and it will appear here."}</p>
-        {session?.role === "sales" ? (
+        {session && isFieldRole(session.role) ? (
           <p className="live-line">
             {gps ? (
               <>
@@ -311,7 +311,7 @@ export function Showroom() {
             </div>
             <div className="sheet-grid">
               <div className="stack">
-                {session?.role === "sales" ? (
+                {session && isFieldRole(session.role) ? (
                   <p className="locked">Written by {session.name}</p>
                 ) : (
                   <label className="field">

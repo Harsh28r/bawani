@@ -44,7 +44,12 @@ export function coord(lat: number, lng: number) {
 export function roleLabel(role: Role) {
   if (role === "super") return "Super admin";
   if (role === "admin") return "Admin";
+  if (role === "user") return "Customer";
   return "Sales";
+}
+
+export function isFieldRole(role: Role | undefined | null) {
+  return role === "sales" || role === "user";
 }
 
 export function statusLabel(status: OrderStatus) {

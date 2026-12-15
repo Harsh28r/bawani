@@ -60,7 +60,9 @@ export function PersonView({ id }: { id: string }) {
         />
       ) : null}
       <div className="order-list">
-        {person.role !== "sales" ? (
+        {person.role === "user" ? (
+          <p className="empty">A customer account. They browse the cloth and write their own orders from the app.</p>
+        ) : person.role !== "sales" ? (
           <p className="empty">The desk uploads collections and watches the floor. They do not write shop orders.</p>
         ) : null}
         {book.map((order) => {

@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { seedLogins, type LoginRecord } from "./login-seed";
+import { phoneDigits, seedLogins, type LoginRecord, type LoginRole } from "./login-seed";
 import { houseDb } from "./mongo";
 
 type LoginDoc = LoginRecord & { _id: string };
@@ -28,22 +28,53 @@ async function extras(): Promise<LoginRecord[]> {
   return docs.map(({ _id: _ignored, ...person }) => person);
 }
 
-export async function findLogin(id: string, pin: string) {
-  const key = id.trim().toLowerCase();
-  const code = pin.trim();
-  const person = [...(await extras()), ...seedLogins].find((item) => item.id === key);
-  if (!person || person.pin !== code) return null;
-  return { id: person.id, name: person.name, role: person.role, area: person.area };
+function publicPerson(person: LoginRecord) {
+  return { id: person.id, name: person.name, role: person.role, area: person.area, phone: person.phone };
 }
 
-export async function saveLogin(input: LoginRecord) {
-  const id = input.id.trim().toLowerCase();
-  if (!/^[a-z][a-z0-9]{1,15}$/.test(id)) throw new Error("Login ID is letters and numbers, like meera.");
-  if (!/^\d{4}$/.test(input.pin)) throw new Error("PIN must be 4 digits.");
+export async function findLogin(phone: string, pin: string) {
+  const digits = phoneDigits(phone).slice(-10);
+  const code = pin.trim();
+  if (digits.length < 10 || !/^\d{4}$/.test(code)) return null;
+  const person = [...(await extras()), ...seedLogins].find(
+    (item) => phoneDigits(item.phone ?? "").slice(-10) === digits || item.id === digits,
+  );
+  if (!person || person.pin !== code) return null;
+  return publicPerson(person);
+}
+
+export async function saveLogin(input: {
+  id?: string;
+  name: string;
+  role: LoginRole;
+  phone: string;
+  area?: string;
+  pin?: string;
+}) {
+  const digits = phoneDigits(input.phone);
+  if (digits.length < 10) throw new Error("Enter a 10-digit phone number.");
+  const pin = (input.pin ?? "").trim() || digits.slice(-4);
+  if (!/^\d{4}$/.test(pin)) throw new Error("PIN must be 4 digits.");
+  const role: LoginRole = input.role === "admin" || input.role === "user" ? input.role : "sales";
   const collection = await logins();
-  const taken = seedLogins.some((item) => item.id === id) || (await collection.findOne({ _id: id }));
-  if (taken) throw new Error("That login ID is already used.");
-  const person = { ...input, id, pin: input.pin.trim() };
+  const taken = await collection.findOne({ phone: { $regex: digits.slice(-10) + "$" } });
+  const seedTaken = seedLogins.some((item) => phoneDigits(item.phone ?? "").slice(-10) === digits.slice(-10));
+  if (taken || seedTaken) throw new Error("That phone number already has a login.");
+  const base = (input.id ?? "").trim().toLowerCase() || `u${digits.slice(-4)}`;
+  let id = base;
+  let n = 2;
+  while (seedLogins.some((item) => item.id === id) || (await collection.findOne({ _id: id }))) {
+    id = `${base}${n}`;
+    n += 1;
+  }
+  const person: LoginRecord = {
+    id,
+    name: input.name.trim(),
+    role,
+    phone: input.phone.trim(),
+    area: input.area?.trim() || "Surat",
+    pin,
+  };
   await collection.insertOne({ ...person, _id: id });
   return person;
 }

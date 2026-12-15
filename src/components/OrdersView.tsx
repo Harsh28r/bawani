@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ago, inr, lineTotal, nextStatus, statusLabel } from "@/lib/format";
+import { ago, inr, isFieldRole, lineTotal, nextStatus, statusLabel } from "@/lib/format";
 import { useHouse } from "@/lib/store";
 import type { OrderStatus } from "@/lib/types";
 
@@ -17,7 +17,7 @@ export function OrdersView() {
   const { orders, people, customers, session, setStatus } = useHouse();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
   const [query, setQuery] = useState("");
-  const mine = session?.role === "sales" ? orders.filter((order) => order.salesId === session.id) : orders;
+  const mine = isFieldRole(session?.role) ? orders.filter((order) => order.salesId === session?.id) : orders;
   const needle = query.trim().toLowerCase();
   const shown = mine.filter((order) => {
     if (filter !== "all" && order.status !== filter) return false;
@@ -31,8 +31,8 @@ export function OrdersView() {
   return (
     <div>
       <header className="page-head">
-        <p className="eyebrow">{session?.role === "sales" ? "Your book" : "The book"}</p>
-        <h1>{session?.role === "sales" ? "Orders you wrote" : "Orders"}</h1>
+        <p className="eyebrow">{isFieldRole(session?.role) ? "Your book" : "The book"}</p>
+        <h1>{isFieldRole(session?.role) ? "Orders you wrote" : "Orders"}</h1>
         <p className="lede">
           Each one names the customer, the sales person who wrote it, and the place they were standing.
         </p>
@@ -84,7 +84,7 @@ export function OrdersView() {
               <div className="order-side">
                 <strong>{inr(lineTotal(order.lines))}</strong>
                 <span className={`stamp ${order.status}`}>{statusLabel(order.status)}</span>
-                {upcoming && session && session.role !== "sales" ? (
+                {upcoming && session && !isFieldRole(session.role) ? (
                   <button type="button" className="btn quiet small" onClick={() => setStatus(order.id, upcoming)}>
                     Mark {statusLabel(upcoming).toLowerCase()}
                   </button>

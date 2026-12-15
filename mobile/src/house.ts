@@ -22,16 +22,16 @@ export function houseOrigin() {
   return deskLan;
 }
 
-export async function checkLogin(id: string, pin: string) {
+export async function checkLogin(phone: string, pin: string) {
   try {
     const response = await fetch(`${houseOrigin()}/api/logins`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, pin }),
+      body: JSON.stringify({ phone, pin }),
     });
     if (!response.ok) return null;
     const body = (await response.json()) as {
-      person?: { id: string; name: string; role: string; area: string };
+      person?: { id: string; name: string; role: "super" | "admin" | "sales" | "user"; area: string; phone?: string };
     };
     return body.person ?? null;
   } catch {

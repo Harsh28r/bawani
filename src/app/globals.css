@@ -117,6 +117,13 @@ img { max-width: 100%; display: block; }
   );
 }
 
+.gate-logo {
+  border-radius: 18px;
+  border: 2px solid rgba(233, 196, 106, 0.55);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  margin-bottom: 18px;
+}
+
 .gate-kicker, .eyebrow {
   letter-spacing: 0.16em;
   text-transform: uppercase;

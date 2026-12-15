@@ -1,4 +1,4 @@
-export type Role = "super" | "admin" | "sales";
+export type Role = "super" | "admin" | "sales" | "user";
 export type Kind = "saree" | "dress";
 export type Pattern =
   | "zari"
