@@ -4,6 +4,7 @@ import * as Location from "expo-location";
 import * as FileSystem from "expo-file-system/legacy";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  ActivityIndicator,
   Animated,
   BackHandler,
   AppState,
@@ -1374,6 +1375,11 @@ export default function App() {
         columnWrapperStyle={gridData.length > 1 ? styles.gridRow : undefined}
         contentContainerStyle={styles.grid}
         keyboardShouldPersistTaps="handled"
+        removeClippedSubviews
+        maxToRenderPerBatch={6}
+        windowSize={7}
+        initialNumToRender={6}
+        updateCellsBatchingPeriod={30}
         ListEmptyComponent={
           (onHome || bandsOpen) && !needle ? undefined : (
             <Text style={styles.emptyAlbum}>
@@ -1475,11 +1481,6 @@ export default function App() {
             ) : bandsOpen ? (
               bandFilter === "trending" ? (
                 <>
-                  <View style={styles.titleRow}>
-                    <View style={styles.titleRule} />
-                    <Text style={styles.blockTitle}>Trending now</Text>
-                    <View style={styles.titleRule} />
-                  </View>
                   {trendSections.map((section, index) => sectionBand(section, index))}
                 </>
               ) : (
@@ -1509,12 +1510,6 @@ export default function App() {
                           {shots.length} {shots.length === 1 ? "piece" : "pieces"}
                         </Text>
                       </View>
-                      {section.trending ? (
-                        <View style={styles.trendFlag}>
-                          <Ionicons name="flame" size={11} color="#f0c869" />
-                          <Text style={styles.trendFlagText}>Trending</Text>
-                        </View>
-                      ) : null}
                       <Ionicons name="chevron-forward" size={18} color="#7a2430" />
                     </Pressable>
                   );
@@ -2608,14 +2603,22 @@ function ClothCard({
 }) {
   const off = item.mrp > item.price ? Math.round((1 - item.price / item.mrp) * 100) : 0;
   const photoHeight = Math.round(tile * 1.34);
+  const [loaded, setLoaded] = useState(false);
   return (
     <View style={[styles.dealCard, { width: tile }]}>
       <View style={[styles.tile, { height: photoHeight }]}>
+        {!loaded ? (
+          <View style={styles.tileLoader}>
+            <ActivityIndicator size="small" color="#a97b2f" />
+          </View>
+        ) : null}
         <Pressable onPress={onOpen} style={StyleSheet.absoluteFill}>
           <Image
             source={item.source}
             resizeMode={item.id.startsWith("u") ? "contain" : "cover"}
-            style={StyleSheet.absoluteFill}
+            style={[StyleSheet.absoluteFill, { opacity: loaded ? 1 : 0 }]}
+            onLoadStart={() => setLoaded(false)}
+            onLoad={() => setLoaded(true)}
           />
         </Pressable>
         <View style={styles.tileFade} pointerEvents="none" />
@@ -2982,7 +2985,8 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: "#7a2430",
     fontFamily: serif,
-    fontSize: 21,
+    fontSize: 22,
+    fontWeight: "700",
     letterSpacing: 0.6,
   },
   kindRow: { flexDirection: "row", gap: 12, paddingHorizontal: 18, marginTop: 18 },
@@ -2994,7 +2998,7 @@ const styles = StyleSheet.create({
   bannerScrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 110, backgroundColor: "rgba(40,12,16,0.38)" },
   bannerGlow: { position: "absolute", top: -70, right: -30, width: 210, height: 210, borderRadius: 105, backgroundColor: "rgba(233,196,106,0.28)" },
   bannerCopy: { position: "absolute", left: 16, right: 16, bottom: 16 },
-  bannerTitle: { color: "#fff", fontFamily: serif, fontSize: 28 },
+  bannerTitle: { color: "#fff", fontFamily: serif, fontSize: 30, fontWeight: "700" },
   shopNowPill: {
     marginTop: 8,
     alignSelf: "flex-start",
@@ -3134,6 +3138,7 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   tile: { borderRadius: 14, overflow: "hidden", backgroundColor: "#efe4da" },
+  tileLoader: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", backgroundColor: "#efe4da" },
   offBadge: {
     position: "absolute",
     top: 10,
@@ -3146,7 +3151,7 @@ const styles = StyleSheet.create({
   offBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "800", letterSpacing: 0.6 },
   dealBody: { paddingHorizontal: 2, paddingTop: 10, gap: 2 },
   cardPrices: { paddingHorizontal: 2, paddingBottom: 2, paddingTop: 2 },
-  salePrice: { color: "#7a2430", fontSize: 14, fontWeight: "800" },
+  salePrice: { color: "#7a2430", fontSize: 15, fontWeight: "800" },
   mrpPrice: { color: "#b3a494", fontSize: 11, textDecorationLine: "line-through" },
   offInline: { color: "#7a2430", fontSize: 12, fontWeight: "800" },
   addBtn: { marginTop: 10, backgroundColor: "#7a2430", borderRadius: 12, paddingVertical: 10, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4 },
@@ -3225,7 +3230,7 @@ const styles = StyleSheet.create({
   tileQtyHit: { width: 30, height: 38, alignItems: "center", justifyContent: "center" },
   tileQtyNum: { color: "#fff", fontSize: 14, fontWeight: "800", minWidth: 16, textAlign: "center" },
   heartOn: { color: "#7a2430" },
-  tileName: { color: "#33201f", fontSize: 13, lineHeight: 17, paddingHorizontal: 2, paddingTop: 8, minHeight: 34 },
+  tileName: { color: "#33201f", fontSize: 13, fontWeight: "700", lineHeight: 17, paddingHorizontal: 2, paddingTop: 8, minHeight: 34 },
   brandLine: { color: "#a97b2f", fontSize: 12, letterSpacing: 1.4, textTransform: "uppercase" },
   tilePrice: { color: "#e6d3ae", fontSize: 12, marginTop: 2 },
   muted: { color: "#6d6258" },
