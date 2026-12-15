@@ -14,7 +14,7 @@ export type HousePiece = {
   held?: boolean;
 };
 
-const liveHouse = "https://bawani.vercel.app";
+const liveHouse = "https://api.shribhawanisari.com";
 const deskLan = "http://192.168.0.227:3001";
 
 export function houseOrigin() {
