@@ -1,4 +1,4 @@
-import type { MoveMode, OrderLine, OrderStatus, Role } from "./types";
+import type { MoveMode, OrderLine, OrderStatus, Permission, Role } from "./types";
 
 export function inr(value: number) {
   return new Intl.NumberFormat("en-IN", {
@@ -50,6 +50,37 @@ export function roleLabel(role: Role) {
 
 export function isFieldRole(role: Role | undefined | null) {
   return role === "sales" || role === "user";
+}
+
+export const PERMISSIONS: { id: Permission; label: string; hint: string }[] = [
+  { id: "catalog", label: "Browse cloth", hint: "See the showroom and collections" },
+  { id: "order", label: "Write orders", hint: "Sell — place orders for clients" },
+  { id: "hold", label: "Hold cloth", hint: "Mark pieces on hold or back on sale" },
+  { id: "share", label: "WhatsApp share", hint: "Send cloth photos on WhatsApp" },
+  { id: "download", label: "Download images", hint: "Save cloth photos to the phone" },
+  { id: "orders", label: "View orders", hint: "Open the orders book" },
+  { id: "charts", label: "Charts & reports", hint: "Floor graphs and rankings" },
+  { id: "places", label: "Places", hint: "Where orders were written" },
+  { id: "sections", label: "Home sections", hint: "Edit the app home bands" },
+  { id: "upload", label: "Upload cloth", hint: "Add collections and pieces" },
+  { id: "team", label: "Manage team", hint: "Create logins and set permissions" },
+];
+
+const ROLE_PERMS: Record<Role, Permission[]> = {
+  super: PERMISSIONS.map((item) => item.id),
+  admin: PERMISSIONS.map((item) => item.id).filter((id) => id !== "team"),
+  sales: ["catalog", "order", "share", "download", "orders"],
+  user: ["catalog", "order"],
+};
+
+export function can(person: { role: Role; perms?: Permission[] } | null | undefined, perm: Permission) {
+  if (!person) return false;
+  if (person.perms) return person.perms.includes(perm);
+  return ROLE_PERMS[person.role]?.includes(perm) ?? false;
+}
+
+export function permLabel(perm: Permission) {
+  return PERMISSIONS.find((item) => item.id === perm)?.label ?? perm;
 }
 
 export function statusLabel(status: OrderStatus) {

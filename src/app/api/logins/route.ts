@@ -36,6 +36,7 @@ export async function PUT(request: Request) {
     phone?: string;
     area?: string;
     pin?: string;
+    perms?: string[];
   };
   if (!body.name?.trim()) {
     return NextResponse.json({ error: "Name the person." }, { status: 400, headers });
@@ -51,9 +52,19 @@ export async function PUT(request: Request) {
       phone: body.phone,
       area: body.area,
       pin: body.pin,
+      perms: body.perms,
     });
     return NextResponse.json(
-      { person: { id: person.id, name: person.name, role: person.role, area: person.area, phone: person.phone } },
+      {
+        person: {
+          id: person.id,
+          name: person.name,
+          role: person.role,
+          area: person.area,
+          phone: person.phone,
+          perms: person.perms,
+        },
+      },
       { headers },
     );
   } catch (error) {

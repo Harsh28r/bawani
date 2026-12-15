@@ -5,16 +5,17 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FieldOrder } from "@/lib/field-order";
-import { inr, isFieldRole, roleLabel } from "@/lib/format";
+import { can, inr, isFieldRole, PERMISSIONS, roleLabel } from "@/lib/format";
+import type { Permission } from "@/lib/types";
 import { Boot, useHouse } from "@/lib/store";
 
-const LINKS = [
+const LINKS: { href: string; label: string; desk: boolean; perm?: Permission }[] = [
   { href: "/floor", label: "Floor", desk: true },
-  { href: "/showroom", label: "Showroom", desk: false },
-  { href: "/collections", label: "Collections", desk: true },
-  { href: "/orders", label: "Orders", desk: false },
-  { href: "/places", label: "Places", desk: true },
-  { href: "/team", label: "Team", desk: true },
+  { href: "/showroom", label: "Showroom", desk: false, perm: "catalog" },
+  { href: "/collections", label: "Collections", desk: true, perm: "upload" },
+  { href: "/orders", label: "Orders", desk: false, perm: "orders" },
+  { href: "/places", label: "Places", desk: true, perm: "places" },
+  { href: "/team", label: "Team", desk: true, perm: "team" },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -83,7 +84,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
   if (isFieldRole(session.role) && desk) return <Boot />;
 
   const home = isFieldRole(session.role) ? "/showroom" : "/floor";
-  const links = LINKS.filter((link) => !isFieldRole(session.role) || !link.desk);
+  const links = LINKS.filter(
+    (link) => (!isFieldRole(session.role) || !link.desk) && (!link.perm || can(session, link.perm)),
+  );
 
   return (
     <div className="shell">
@@ -107,7 +110,9 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </nav>
         <div className="nav-foot">
           <strong>{session.name}</strong>
-          <span>{roleLabel(session.role)}</span>
+          <span>
+            {roleLabel(session.role)} · {PERMISSIONS.filter((perm) => can(session, perm.id)).length} of {PERMISSIONS.length} permissions
+          </span>
           {session.role === "super" ? (
             <button
               type="button"

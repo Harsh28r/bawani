@@ -19,13 +19,14 @@ import type {
   Order,
   OrderLine,
   OrderStatus,
+  Permission,
   Person,
   Ping,
   Product,
   Role,
   TrayLine,
 } from "./types";
-import { kmBetween, uid } from "./format";
+import { can, kmBetween, uid } from "./format";
 import { freshRoute } from "./live";
 
 const STORAGE_KEY = "sutra-house-v1";
@@ -103,6 +104,15 @@ interface House {
     role: Role;
     loginId: string;
     pin: string;
+    perms?: Permission[];
+  }) => string | null;
+  updatePerson: (id: string, patch: {
+    name?: string;
+    phone?: string;
+    area?: string;
+    role?: Role;
+    pin?: string;
+    perms?: Permission[];
   }) => string | null;
   placeOrder: (input: PlaceInput) => { order?: Order; error?: string };
   receiveFieldOrders: (incoming: FieldOrder[]) => void;
@@ -431,7 +441,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       },
       addPerson: (input) => {
         const who = sessionRef.current;
-        if (!who || who.role !== "super") return "Only the super admin can create a login.";
+        if (!who || !can(who, "team")) return "Only a team manager can create a login.";
         const role: Role = input.role === "admin" || input.role === "user" ? input.role : "sales";
         const digits = phoneDigits(input.phone);
         if (digits.length < 10) return "Enter a 10-digit phone.";
@@ -458,14 +468,45 @@ export function Providers({ children }: { children: React.ReactNode }) {
           area: input.area.trim() || "Surat",
           title: role === "admin" ? "Admin" : role === "user" ? "Customer" : "Sales",
           route: role === "sales" ? freshRoute(input.area) : [],
+          perms: input.perms,
         };
         commit({ ...dataRef.current, people: [...dataRef.current.people, person] });
+        return null;
+      },
+      updatePerson: (id, patch) => {
+        const who = sessionRef.current;
+        if (!who || !can(who, "team")) return "Only a team manager can edit logins.";
+        const people = dataRef.current.people;
+        const target = people.find((item) => item.id === id);
+        if (!target) return "That person is not on the team.";
+        if (patch.phone) {
+          const digits = phoneDigits(patch.phone);
+          if (digits.length < 10) return "Enter a 10-digit phone.";
+          const clash = people.find(
+            (item) => item.id !== id && phoneDigits(item.phone).slice(-10) === digits.slice(-10),
+          );
+          if (clash) return "That phone already has a login.";
+        }
+        if (patch.pin && !/^\d{4}$/.test(patch.pin.trim())) return "PIN must be 4 digits.";
+        if (patch.role === "super" && who.role !== "super") return "Only the super admin can make another super admin.";
+        const next: Person = {
+          ...target,
+          name: patch.name?.trim() || target.name,
+          phone: patch.phone?.trim() || target.phone,
+          area: patch.area?.trim() || target.area,
+          role: patch.role ?? target.role,
+          pin: patch.pin?.trim() || target.pin,
+          title: (patch.role ?? target.role) === "admin" ? "Admin" : (patch.role ?? target.role) === "user" ? "Customer" : target.role === "super" ? "Super admin" : "Sales",
+          perms: patch.perms ?? target.perms,
+        };
+        commit({ ...dataRef.current, people: people.map((item) => (item.id === id ? next : item)) });
         return null;
       },
       placeOrder: (input) => {
         const house = dataRef.current;
         const who = sessionRef.current;
         if (!who) return { error: "Sign in before writing an order." };
+        if (!can(who, "order")) return { error: "This login cannot write orders." };
         const sales = house.people.find((person) => person.id === input.salesId);
         if (!sales || (sales.role !== "sales" && sales.role !== "user")) {
           return { error: "Choose the person writing this." };

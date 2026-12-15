@@ -7,6 +7,7 @@ import { PhotoDrop } from "@/components/PhotoDrop";
 import { PresetRow } from "@/components/PresetRow";
 import { readPhotoFiles } from "@/lib/image";
 import { publishCatalogPhotos, publishCategory } from "@/lib/publish-photo";
+import { can } from "@/lib/format";
 import { useHouse } from "@/lib/store";
 import type { Kind } from "@/lib/types";
 
@@ -138,7 +139,8 @@ function HomeSections({ collections }: { collections: { id: string; name: string
 
 export function CollectionsView() {
   const { collections, products, addCollection, addProduct, session } = useHouse();
-  const canUpload = session?.role === "super" || session?.role === "admin";
+  const canUpload = can(session, "upload");
+  const canSections = can(session, "sections");
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [kind, setKind] = useState<Kind>("saree");
@@ -305,7 +307,7 @@ export function CollectionsView() {
           {open ? "Close" : "New category"}
         </button>
       </header>
-      {canUpload ? <HomeSections collections={collections} /> : null}
+      {canSections ? <HomeSections collections={collections} /> : null}
       {open ? (
         <form className="panel" onSubmit={submit}>
           <div className="form-grid">

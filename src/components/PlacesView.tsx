@@ -3,14 +3,24 @@
 import Link from "next/link";
 import { useState } from "react";
 import { MapSlot } from "@/components/MapSlot";
-import { ago, inr, lineTotal, pinColor } from "@/lib/format";
+import { ago, can, inr, lineTotal, pinColor } from "@/lib/format";
 import { useHouse } from "@/lib/store";
 import { useLivePings } from "@/lib/use-live";
 
 export function PlacesView() {
-  const { orders, customers, people } = useHouse();
+  const { orders, customers, people, session } = useHouse();
   const { pings } = useLivePings();
   const [focus, setFocus] = useState<{ lat: number; lng: number; token: number } | null>(null);
+  if (!can(session, "places")) {
+    return (
+      <div>
+        <header className="page-head">
+          <h1>Places</h1>
+          <p className="lede">This login does not have the places permission. Ask the super admin to enable it on the Team page.</p>
+        </header>
+      </div>
+    );
+  }
   const seen = new Map<string, number>();
   const orderPins = orders.map((order) => {
     const key = `${order.lat.toFixed(3)},${order.lng.toFixed(3)}`;

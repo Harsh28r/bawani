@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Fabric } from "@/components/Fabric";
-import { ago, coord, inr, isFieldRole, lineTotal, statusLabel } from "@/lib/format";
+import { ago, can, coord, inr, isFieldRole, lineTotal, statusLabel } from "@/lib/format";
 import { SURAT } from "@/lib/live";
 import { useHouse } from "@/lib/store";
 import { useLivePings } from "@/lib/use-live";
@@ -288,9 +288,11 @@ export function Showroom() {
             <strong>{inr(total)}</strong>
           </p>
           {trayNote ? <p className="notice">{trayNote}</p> : null}
-          <button type="button" className="btn primary" disabled={counter.length === 0} onClick={openWriter}>
-            Write order for a customer
-          </button>
+          {can(session, "order") ? (
+            <button type="button" className="btn primary" disabled={counter.length === 0} onClick={openWriter}>
+              Write order for a customer
+            </button>
+          ) : null}
         </aside>
       </div>
       {writer ? (

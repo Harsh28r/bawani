@@ -29,7 +29,14 @@ async function extras(): Promise<LoginRecord[]> {
 }
 
 function publicPerson(person: LoginRecord) {
-  return { id: person.id, name: person.name, role: person.role, area: person.area, phone: person.phone };
+  return {
+    id: person.id,
+    name: person.name,
+    role: person.role,
+    area: person.area,
+    phone: person.phone,
+    perms: person.perms,
+  };
 }
 
 export async function findLogin(phone: string, pin: string) {
@@ -50,20 +57,38 @@ export async function saveLogin(input: {
   phone: string;
   area?: string;
   pin?: string;
+  perms?: string[];
 }) {
   const digits = phoneDigits(input.phone);
   if (digits.length < 10) throw new Error("Enter a 10-digit phone number.");
-  const pin = (input.pin ?? "").trim() || digits.slice(-4);
-  if (!/^\d{4}$/.test(pin)) throw new Error("PIN must be 4 digits.");
-  const role: LoginRole = input.role === "admin" || input.role === "user" ? input.role : "sales";
+  const pin = (input.pin ?? "").trim();
+  const editable = input.role === "admin" || input.role === "user" || input.role === "sales" ? input.role : null;
   const collection = await logins();
-  const taken = await collection.findOne({ phone: { $regex: digits.slice(-10) + "$" } });
-  const seedTaken = seedLogins.some((item) => phoneDigits(item.phone ?? "").slice(-10) === digits.slice(-10));
-  if (taken || seedTaken) throw new Error("That phone number already has a login.");
+  const all = [...(await extras()), ...seedLogins];
+  const existing = all.find((item) => phoneDigits(item.phone ?? "").slice(-10) === digits.slice(-10));
+
+  if (existing) {
+    const next: LoginRecord = {
+      ...existing,
+      name: input.name.trim() || existing.name,
+      role: editable ?? existing.role,
+      phone: input.phone.trim(),
+      area: input.area?.trim() || existing.area,
+      pin: pin || existing.pin,
+      perms: input.perms ?? existing.perms,
+    };
+    await collection.updateOne({ _id: existing.id }, { $set: { ...next, _id: existing.id } }, { upsert: true });
+    return next;
+  }
+
+  const role: LoginRole = editable ?? "sales";
+
+  const nextPin = pin || digits.slice(-4);
+  if (!/^\d{4}$/.test(nextPin)) throw new Error("PIN must be 4 digits.");
   const base = (input.id ?? "").trim().toLowerCase() || `u${digits.slice(-4)}`;
   let id = base;
   let n = 2;
-  while (seedLogins.some((item) => item.id === id) || (await collection.findOne({ _id: id }))) {
+  while (all.some((item) => item.id === id) || (await collection.findOne({ _id: id }))) {
     id = `${base}${n}`;
     n += 1;
   }
@@ -73,7 +98,8 @@ export async function saveLogin(input: {
     role,
     phone: input.phone.trim(),
     area: input.area?.trim() || "Surat",
-    pin,
+    pin: nextPin,
+    perms: input.perms,
   };
   await collection.insertOne({ ...person, _id: id });
   return person;

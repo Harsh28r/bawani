@@ -688,6 +688,37 @@ img { max-width: 100%; display: block; }
 .person-card.plain { grid-template-columns: 1fr; padding: 14px; }
 .person-swatch { height: 88px; border-radius: 12px; }
 .person-card p, .person-card small { color: var(--muted); }
+.person-card-wrap { display: flex; flex-direction: column; gap: 6px; }
+.person-actions { display: flex; gap: 12px; align-items: center; padding: 0 4px; }
+.perm-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.perm-chip {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--maroon);
+  background: rgba(122, 36, 48, 0.08);
+  border: 1px solid rgba(122, 36, 48, 0.18);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.perm-chip.more { color: var(--muted); background: rgba(0,0,0,0.04); border-color: var(--line); }
+.perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.perm {
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: rgba(255,255,255,0.5);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.perm strong { font-size: 13px; color: var(--ink); }
+.perm small { font-size: 11px; color: var(--muted); }
+.perm.on { border-color: var(--maroon); background: rgba(122, 36, 48, 0.07); }
+.perm.on strong { color: var(--maroon); }
+.perm:disabled { opacity: 0.55; cursor: default; }
 
 @media (max-width: 980px) {
   .gate, .shell, .floor-grid, .charts, .room-body, .catalog, .product-grid, .piece-grid, .sheet-grid, .people, .form-grid {

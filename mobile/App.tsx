@@ -23,13 +23,13 @@ import {
 } from "react-native";
 import appLogo from "./assets/logo.jpg";
 import { Kind, collections, inr, pieces, sales, shops } from "./src/catalog";
-import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, type HouseCategory, type HouseSection } from "./src/house";
+import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, type HouseCategory, type HouseSection, type Permission } from "./src/house";
 import { saveClothPhotos, shareOnWhatsApp } from "./src/cloth-files";
 import { photoOf, photosOf } from "./src/photos";
 
 type Page = "gallery" | "viewer" | "wishlist" | "cart" | "order" | "slip" | "profile" | "history" | "desk";
 
-type Rep = { id: string; name: string; area: string; phone: string; role: "super" | "admin" | "sales" | "user" };
+type Rep = { id: string; name: string; area: string; phone: string; role: "super" | "admin" | "sales" | "user"; perms?: Permission[] };
 
 const deskLogins: Rep[] = [
   { id: "super", name: "Ananya Shah", area: "All territories", phone: "98250 10001", role: "super" },
@@ -642,6 +642,7 @@ export default function App() {
         area: remote.area,
         phone: remote.phone ?? "",
         role: remote.role,
+        perms: remote.perms,
       });
       setPage("desk");
       setSignError(null);
@@ -652,7 +653,7 @@ export default function App() {
       return;
     }
     const role = remote.role;
-    setPerson({ id: remote.id, name: remote.name, area: remote.area, phone: remote.phone ?? "", role });
+    setPerson({ id: remote.id, name: remote.name, area: remote.area, phone: remote.phone ?? "", role, perms: remote.perms });
     setHistory(orderBook.get(remote.id) ?? []);
     setPlace(remote.area);
     if (role === "user") {
@@ -760,6 +761,7 @@ export default function App() {
         role={person.role}
         name={person.name}
         phone={person.phone}
+        perms={person.perms}
         onOut={signOut}
         library={library}
         categories={remoteCategories}
@@ -910,6 +912,10 @@ export default function App() {
             style={[styles.signButton, count === 0 && styles.off]}
             disabled={count === 0}
             onPress={() => {
+              if (!canRep(person, "order")) {
+                setFormError("This login cannot write orders. Ask the desk for order access.");
+                return;
+              }
               if (!buyer.trim() || !address.trim() || !place.trim() || !city.trim() || postcode.trim().length < 6) {
                 setFormError("Fill the name, street, area, city, and a 6-digit pin.");
                 return;
@@ -999,6 +1005,29 @@ export default function App() {
               <Text style={styles.statNum}>{count}</Text>
               <Text style={styles.statLabel}>Cart</Text>
             </Pressable>
+          </View>
+          <View style={styles.signCard}>
+            <Text style={styles.signLabel}>Your permissions</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+              {PERMISSIONS.map((item) => {
+                const on = canRep(person, item.id);
+                return (
+                  <View
+                    key={item.id}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      backgroundColor: on ? "#7a2430" : "#efe7e2",
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: on ? "#fff" : "#9a8f88" }}>
+                      {on ? "✓ " : ""}{permLabel(item.id)}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
           </View>
           <View style={styles.signCard}>
             <Text style={styles.signLabel}>Delivery details</Text>
@@ -1229,7 +1258,14 @@ export default function App() {
               <Text style={styles.fact}>{shot.stock} in stock</Text>
               {shot.photos.length > 1 ? <Text style={styles.fact}>{shot.photos.length} photos</Text> : null}
             </View>
-            <ClothActions sources={shot.photos} name={shot.name} price={shot.price} mrp={shot.mrp} />
+            <ClothActions
+              sources={shot.photos}
+              name={shot.name}
+              price={shot.price}
+              mrp={shot.mrp}
+              canShare={canRep(person, "share")}
+              canDownload={canRep(person, "download")}
+            />
             {others.length > 0 ? (
               <View>
                 <Text style={styles.moreLabel}>More in {shot.collectionName}</Text>
@@ -1667,7 +1703,7 @@ function sameDay(at: string) {
   return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
 }
 
-function ClothActions({ sources, name, price, mrp }: { sources: ImageSourcePropType[]; name: string; price?: number; mrp?: number }) {
+function ClothActions({ sources, name, price, mrp, canShare = true, canDownload = true }: { sources: ImageSourcePropType[]; name: string; price?: number; mrp?: number; canShare?: boolean; canDownload?: boolean }) {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -1709,25 +1745,33 @@ function ClothActions({ sources, name, price, mrp }: { sources: ImageSourcePropT
     }
   }
 
+  if (!canShare && !canDownload) return null;
+
   return (
     <View style={[styles.actionCard, busy && styles.actionBusy]}>
       <Text style={styles.actionKicker}>Share this cloth</Text>
       <View style={styles.actionRow}>
-        <Pressable style={styles.actionItem} onPress={() => void share()} disabled={busy}>
-          <View style={[styles.actionIcon, styles.actionWhats]}>
-            <Ionicons name="logo-whatsapp" size={22} color="#fff" />
-          </View>
-          <Text style={styles.actionLabel}>WhatsApp</Text>
-          <Text style={styles.actionHint}>{sources.length === 1 ? "This photo" : `All ${sources.length} photos`}</Text>
-        </Pressable>
-        <View style={styles.actionSplit} />
-        <Pressable style={styles.actionItem} onPress={() => void save()} disabled={busy}>
-          <View style={[styles.actionIcon, styles.actionSave]}>
-            <Ionicons name="download-outline" size={22} color="#7a2430" />
-          </View>
-          <Text style={styles.actionLabel}>Download</Text>
-          <Text style={styles.actionHint}>{sources.length === 1 ? "1 photo" : `${sources.length} photos`}</Text>
-        </Pressable>
+        {canShare ? (
+          <>
+            <Pressable style={styles.actionItem} onPress={() => void share()} disabled={busy}>
+              <View style={[styles.actionIcon, styles.actionWhats]}>
+                <Ionicons name="logo-whatsapp" size={22} color="#fff" />
+              </View>
+              <Text style={styles.actionLabel}>WhatsApp</Text>
+              <Text style={styles.actionHint}>{sources.length === 1 ? "This photo" : `All ${sources.length} photos`}</Text>
+            </Pressable>
+            {canDownload ? <View style={styles.actionSplit} /> : null}
+          </>
+        ) : null}
+        {canDownload ? (
+          <Pressable style={styles.actionItem} onPress={() => void save()} disabled={busy}>
+            <View style={[styles.actionIcon, styles.actionSave]}>
+              <Ionicons name="download-outline" size={22} color="#7a2430" />
+            </View>
+            <Text style={styles.actionLabel}>Download</Text>
+            <Text style={styles.actionHint}>{sources.length === 1 ? "1 photo" : `${sources.length} photos`}</Text>
+          </Pressable>
+        ) : null}
       </View>
       {note ? <Text style={styles.actionNote}>{note}</Text> : null}
     </View>
@@ -1775,6 +1819,7 @@ function DeskHouse({
   role,
   name,
   phone,
+  perms,
   onOut,
   library,
   categories,
@@ -1786,6 +1831,7 @@ function DeskHouse({
   role: Rep["role"];
   name: string;
   phone: string;
+  perms?: Permission[];
   onOut: () => void;
   library: Shot[];
   categories: HouseCategory[];
@@ -1796,6 +1842,13 @@ function DeskHouse({
 }) {
   const { width } = useWindowDimensions();
   const [tab, setTab] = useState<DeskTab>("floor");
+  const me = { role, perms };
+  const deskTabs = DESK_TABS.filter((item) => {
+    if (item.id === "orders") return canRep(me, "orders");
+    if (item.id === "places") return canRep(me, "places");
+    if (item.id === "team") return canRep(me, "team");
+    return true;
+  });
   const [collectionId, setCollectionId] = useState<string | null>(null);
   const [pieceId, setPieceId] = useState<string | null>(null);
   const [personId, setPersonId] = useState<string | null>(null);
@@ -1972,7 +2025,7 @@ function DeskHouse({
               </Text>
               <Text style={styles.salePrice}>{inr(item.price)}</Text>
             </Pressable>
-            <HoldSignal compact held={item.held} onHold={(held) => onHold(item.id, held)} />
+            {canRep(me, "hold") ? <HoldSignal compact held={item.held} onHold={(held) => onHold(item.id, held)} /> : null}
           </View>
         ))}
       </View>
@@ -1996,8 +2049,15 @@ function DeskHouse({
         <Text style={styles.orderLede}>
           {piece.held ? "Red. This cloth is on hold. Sales will not see it." : "Green. Sales can see this and sell it."}
         </Text>
-        <HoldSignal held={piece.held} onHold={(held) => onHold(piece.id, held)} />
-        {role === "admin" ? <ClothActions sources={piece.photos.length ? piece.photos : [piece.source]} name={piece.name} price={piece.price} mrp={piece.mrp} /> : null}
+        {canRep(me, "hold") ? <HoldSignal held={piece.held} onHold={(held) => onHold(piece.id, held)} /> : null}
+        <ClothActions
+          sources={piece.photos.length ? piece.photos : [piece.source]}
+          name={piece.name}
+          price={piece.price}
+          mrp={piece.mrp}
+          canShare={canRep(me, "share")}
+          canDownload={canRep(me, "download")}
+        />
         <Pressable style={styles.menuRow} onPress={() => openCollection(piece.collectionId)}>
           <Text style={styles.menuText}>Open {piece.collectionName}</Text>
           <Text style={styles.menuGo}>Collection</Text>
@@ -2075,9 +2135,15 @@ function DeskHouse({
             );
           })}
         </View>
-        <DeskBars orders={orders} />
-        <DeskDays orders={orders} />
-        <DeskPlaces orders={orders} />
+        {canRep(me, "charts") ? (
+          <>
+            <DeskBars orders={orders} />
+            <DeskDays orders={orders} />
+            <DeskPlaces orders={orders} />
+          </>
+        ) : (
+          <Text style={styles.orderLede}>Charts are off for this login. Ask the super admin for the charts permission.</Text>
+        )}
       </View>
     );
   } else if (tab === "showroom") {
@@ -2153,6 +2219,8 @@ function DeskHouse({
         </View>
       );
     }
+  } else if (tab === "orders" && !canRep(me, "orders")) {
+    body = <Text style={styles.orderLede}>Orders are off for this login. Ask the super admin for the orders permission.</Text>;
   } else if (tab === "orders") {
     const shown = orders.filter((order) => {
       if (!needle) return true;
@@ -2228,6 +2296,8 @@ function DeskHouse({
         )}
       </View>
     );
+  } else if (tab === "places" && !canRep(me, "places")) {
+    body = <Text style={styles.orderLede}>Places are off for this login. Ask the super admin for the places permission.</Text>;
   } else if (tab === "places") {
     const groups = new Map<string, DeskOrder[]>();
     for (const order of orders) {
@@ -2273,6 +2343,34 @@ function DeskHouse({
           <Text style={styles.profileName}>{name}</Text>
           <Text style={styles.muted}>{phone ? `${phone} · ` : ""}{role === "super" ? "All territories" : "Catalog desk"}</Text>
         </View>
+        <View style={styles.signCard}>
+          <Text style={styles.signLabel}>Your permissions</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+            {PERMISSIONS.map((item) => {
+              const on = canRep(me, item.id);
+              return (
+                <View
+                  key={item.id}
+                  style={{
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: on ? "#7a2430" : "#efe7e2",
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: on ? "#fff" : "#9a8f88" }}>
+                    {on ? "✓ " : ""}{permLabel(item.id)}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+        {!canRep(me, "sections") ? (
+          <Text style={styles.orderLede}>Home bands are off for this login. Ask the super admin for the sections permission.</Text>
+        ) : null}
+        {canRep(me, "sections") ? (
+        <>
         <Text style={styles.orderLede}>
           Home bands on the sales and customer phones. Name a band and pick the category whose cloth fills it. Phones pick this up within a few seconds.
         </Text>
@@ -2356,6 +2454,8 @@ function DeskHouse({
             </Pressable>
           </>
         )}
+        </>
+        ) : null}
         <Pressable style={styles.deskLink} onPress={onOut}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.menuText, { color: "#9c2b2b" }]}>Sign out</Text>
@@ -2365,6 +2465,8 @@ function DeskHouse({
         </Pressable>
       </View>
     );
+  } else if (!canRep(me, "team")) {
+    body = <Text style={styles.orderLede}>The team list is off for this login. Ask the super admin for the team permission.</Text>;
   } else {
     body = (
       <View style={{ gap: 12 }}>
@@ -2428,6 +2530,7 @@ function DeskHouse({
           )}
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          {canRep(me, "orders") ? (
           <Pressable style={styles.iconBtn} onPress={() => go("orders")} hitSlop={8}>
             <Ionicons name={pings.length > 0 ? "notifications" : "notifications-outline"} size={18} color="#7a2430" />
             {pings.length > 0 ? (
@@ -2436,13 +2539,14 @@ function DeskHouse({
               </View>
             ) : null}
           </Pressable>
+          ) : null}
           <Pressable onPress={onOut} hitSlop={8}>
             <Text style={styles.wishCount}>Out</Text>
           </Pressable>
         </View>
       </View>
       <ScrollView style={styles.fill} contentContainerStyle={styles.deskPad}>
-        {pings.length > 0 ? (
+        {pings.length > 0 && canRep(me, "orders") ? (
           <View style={{ gap: 8, marginBottom: 12 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={styles.signLabel}>{pings.length} new {pings.length === 1 ? "order" : "orders"}</Text>
@@ -2498,7 +2602,7 @@ function DeskHouse({
         {body}
       </ScrollView>
       <View style={styles.shopBar}>
-        {DESK_TABS.map((item) => {
+        {deskTabs.map((item) => {
           const on = tab === item.id && !drilled;
           return (
             <Pressable key={item.id} style={styles.shopTab} onPress={() => go(item.id)}>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { MapSlot } from "@/components/MapSlot";
-import { ago, inr, isToday, kmBetween, lineTotal, modeLabel, pinColor, statusLabel } from "@/lib/format";
+import { ago, can, inr, isToday, kmBetween, lineTotal, modeLabel, pinColor, statusLabel } from "@/lib/format";
 import { SURAT } from "@/lib/live";
 import { useHouse } from "@/lib/store";
 import type { OrderStatus } from "@/lib/types";
@@ -82,7 +82,8 @@ function BarChart({ kicker, rows }: { kicker: string; rows: { label: string; val
 }
 
 export function FloorView() {
-  const { people, orders, products, collections } = useHouse();
+  const { people, orders, products, collections, session } = useHouse();
+  const showCharts = can(session, "charts");
   const { pings, now } = useLivePings();
   const [focus, setFocus] = useState<{ lat: number; lng: number; token: number } | null>(null);
   const [span, setSpan] = useState<"day" | "week" | "month">("day");
@@ -268,6 +269,7 @@ export function FloorView() {
           })}
         </aside>
       </div>
+      {showCharts ? (
       <section className="report">
         <div className="report-head">
           <div>
@@ -320,6 +322,9 @@ export function FloorView() {
           ))}
         </ol>
       </section>
+      ) : null}
+      {showCharts ? (
+      <>
       <section className="charts">
         <BarChart
           kicker="Booked in this period"
@@ -408,6 +413,9 @@ export function FloorView() {
           </ol>
         </article>
       </section>
+      </>
+      ) : null}
+      {can(session, "orders") ? (
       <section className="slip-wrap">
         <p className="eyebrow">Written today</p>
         <div className="slips">
@@ -427,6 +435,7 @@ export function FloorView() {
           })}
         </div>
       </section>
+      ) : null}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ago, inr, isFieldRole, lineTotal, nextStatus, statusLabel } from "@/lib/format";
+import { ago, can, inr, isFieldRole, lineTotal, nextStatus, statusLabel } from "@/lib/format";
 import { useHouse } from "@/lib/store";
 import type { OrderStatus } from "@/lib/types";
 
@@ -17,6 +17,16 @@ export function OrdersView() {
   const { orders, people, customers, session, setStatus } = useHouse();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
   const [query, setQuery] = useState("");
+  if (!can(session, "orders")) {
+    return (
+      <div>
+        <header className="page-head">
+          <h1>Orders</h1>
+          <p className="lede">This login does not have the orders permission. Ask the super admin to enable it on the Team page.</p>
+        </header>
+      </div>
+    );
+  }
   const mine = isFieldRole(session?.role) ? orders.filter((order) => order.salesId === session?.id) : orders;
   const needle = query.trim().toLowerCase();
   const shown = mine.filter((order) => {

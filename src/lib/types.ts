@@ -1,4 +1,16 @@
 export type Role = "super" | "admin" | "sales" | "user";
+export type Permission =
+  | "catalog"
+  | "order"
+  | "hold"
+  | "share"
+  | "download"
+  | "charts"
+  | "orders"
+  | "places"
+  | "sections"
+  | "upload"
+  | "team";
 export type Kind = "saree" | "dress";
 export type Pattern =
   | "zari"
@@ -28,6 +40,7 @@ export interface Person {
   title: string;
   pin: string;
   route: RouteStop[];
+  perms?: Permission[];
 }
 
 export interface Collection {

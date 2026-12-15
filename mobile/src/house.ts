@@ -1,3 +1,47 @@
+export type Permission =
+  | "catalog"
+  | "order"
+  | "hold"
+  | "share"
+  | "download"
+  | "charts"
+  | "orders"
+  | "places"
+  | "sections"
+  | "upload"
+  | "team";
+
+export const PERMISSIONS: { id: Permission; label: string; hint: string }[] = [
+  { id: "catalog", label: "Browse cloth", hint: "See the showroom and collections" },
+  { id: "order", label: "Write orders", hint: "Sell — place orders" },
+  { id: "hold", label: "Hold cloth", hint: "Mark pieces on hold or on sale" },
+  { id: "share", label: "WhatsApp share", hint: "Send cloth photos on WhatsApp" },
+  { id: "download", label: "Download images", hint: "Save cloth photos" },
+  { id: "orders", label: "View orders", hint: "Open the orders book" },
+  { id: "charts", label: "Charts & reports", hint: "Floor graphs and rankings" },
+  { id: "places", label: "Places", hint: "Where orders were written" },
+  { id: "sections", label: "Home sections", hint: "Edit the app home bands" },
+  { id: "upload", label: "Upload cloth", hint: "Add collections and pieces" },
+  { id: "team", label: "Manage team", hint: "Create logins and permissions" },
+];
+
+const ROLE_PERMS: Record<string, Permission[]> = {
+  super: PERMISSIONS.map((item) => item.id),
+  admin: PERMISSIONS.map((item) => item.id).filter((id) => id !== "team"),
+  sales: ["catalog", "order", "share", "download", "orders"],
+  user: ["catalog", "order"],
+};
+
+export function canRep(person: { role: string; perms?: Permission[] } | null | undefined, perm: Permission) {
+  if (!person) return false;
+  if (person.perms) return person.perms.includes(perm);
+  return ROLE_PERMS[person.role]?.includes(perm) ?? false;
+}
+
+export function permLabel(perm: Permission) {
+  return PERMISSIONS.find((item) => item.id === perm)?.label ?? perm;
+}
+
 export type HousePiece = {
   id: string;
   collectionId: string;
@@ -31,7 +75,7 @@ export async function checkLogin(phone: string, pin: string) {
     });
     if (!response.ok) return null;
     const body = (await response.json()) as {
-      person?: { id: string; name: string; role: "super" | "admin" | "sales" | "user"; area: string; phone?: string };
+      person?: { id: string; name: string; role: "super" | "admin" | "sales" | "user"; area: string; phone?: string; perms?: Permission[] };
     };
     return body.person ?? null;
   } catch {

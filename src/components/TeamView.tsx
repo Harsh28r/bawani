@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import { Fabric, PRESETS } from "@/components/Fabric";
-import { inr, isToday, lineTotal, modeLabel, roleLabel } from "@/lib/format";
+import { can, inr, isToday, lineTotal, modeLabel, permLabel, PERMISSIONS, roleLabel } from "@/lib/format";
 import { useHouse } from "@/lib/store";
 import { useLivePings } from "@/lib/use-live";
-import type { Role } from "@/lib/types";
+import type { Permission, Person, Role } from "@/lib/types";
 
 function swatch(id: string) {
   let n = 0;
@@ -14,8 +14,48 @@ function swatch(id: string) {
   return PRESETS[n % PRESETS.length];
 }
 
+function PermGrid({
+  value,
+  onChange,
+  lockedSuper,
+}: {
+  value: Permission[];
+  onChange: (next: Permission[]) => void;
+  lockedSuper?: boolean;
+}) {
+  function toggle(perm: Permission) {
+    if (lockedSuper && perm === "team") return;
+    onChange(value.includes(perm) ? value.filter((item) => item !== perm) : [...value, perm]);
+  }
+  return (
+    <div className="perm-grid">
+      {PERMISSIONS.map((perm) => {
+        const on = value.includes(perm.id) || (lockedSuper && perm.id === "team");
+        const fixed = perm.id === "catalog" || (lockedSuper && perm.id === "team");
+        return (
+          <button
+            key={perm.id}
+            type="button"
+            className={on ? "perm on" : "perm"}
+            disabled={fixed}
+            onClick={() => toggle(perm.id)}
+            title={perm.hint}
+          >
+            <strong>{perm.label}</strong>
+            <small>{perm.hint}</small>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function permsOf(person: Person): Permission[] {
+  return person.perms ?? PERMISSIONS.map((item) => item.id).filter((id) => can(person, id));
+}
+
 export function TeamView() {
-  const { people, orders, session, addPerson } = useHouse();
+  const { people, orders, session, addPerson, updatePerson } = useHouse();
   const { pings } = useLivePings();
   const [name, setName] = useState("");
   const [loginId, setLoginId] = useState("");
@@ -23,15 +63,70 @@ export function TeamView() {
   const [area, setArea] = useState("");
   const [role, setRole] = useState<Role>("sales");
   const [pin, setPin] = useState("");
+  const [perms, setPerms] = useState<Permission[]>(["catalog", "order", "share", "download", "orders"]);
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ name: string; phone: string; area: string; role: Role; pin: string; perms: Permission[] } | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editNote, setEditNote] = useState<string | null>(null);
   const sales = people.filter((person) => person.role === "sales");
   const customers = people.filter((person) => person.role === "user");
   const desk = people.filter((person) => person.role === "super" || person.role === "admin");
+  const canTeam = can(session, "team");
+
+  function startEdit(person: Person) {
+    setEditing(person.id);
+    setDraft({
+      name: person.name,
+      phone: person.phone,
+      area: person.area,
+      role: person.role,
+      pin: person.pin,
+      perms: permsOf(person),
+    });
+    setEditError(null);
+    setEditNote(null);
+  }
+
+  async function saveEdit(person: Person) {
+    if (!draft) return;
+    const message = updatePerson(person.id, {
+      name: draft.name,
+      phone: draft.phone,
+      area: draft.area,
+      role: draft.role === "super" && person.role !== "super" ? person.role : draft.role,
+      pin: draft.pin,
+      perms: person.role === "super" ? undefined : draft.perms,
+    });
+    if (message) {
+      setEditError(message);
+      return;
+    }
+    try {
+      await fetch("/api/logins", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: draft.phone,
+          name: draft.name.trim(),
+          role: draft.role,
+          area: draft.area,
+          pin: draft.pin || undefined,
+          perms: person.role === "super" ? undefined : draft.perms,
+        }),
+      });
+    } catch {
+      /* the website copy is already saved */
+    }
+    setEditNote("Saved. This login picks it up on the next sign-in.");
+    setEditing(null);
+    setDraft(null);
+  }
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const message = addPerson({ name, phone, area, role, pin, loginId });
+    const message = addPerson({ name, phone, area, role, pin, loginId, perms });
     if (message) {
       setError(message);
       setMade(null);
@@ -41,7 +136,15 @@ export function TeamView() {
       await fetch("/api/logins", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: loginId.trim().toLowerCase() || undefined, name: name.trim(), role, phone, area, pin: pin || undefined }),
+        body: JSON.stringify({
+          id: loginId.trim().toLowerCase() || undefined,
+          name: name.trim(),
+          role,
+          phone,
+          area,
+          pin: pin || undefined,
+          perms,
+        }),
       });
     } catch {
       /* the website login is already saved in this browser */
@@ -52,81 +155,182 @@ export function TeamView() {
     setPhone("");
     setArea("");
     setPin("");
+    setPerms(["catalog", "order", "share", "download", "orders"]);
     setError(null);
+  }
+
+  function personCard(person: Person, extra?: React.ReactNode) {
+    const cloth = swatch(person.id);
+    const ping = pings.find((item) => item.salesId === person.id);
+    const take = orders
+      .filter((order) => order.salesId === person.id && isToday(order.at))
+      .reduce((sum, order) => sum + lineTotal(order.lines), 0);
+    const granted = permsOf(person);
+    return (
+      <article key={person.id} className="person-card-wrap">
+        <div className={person.role === "sales" ? "person-card" : "person-card plain"}>
+          {person.role === "sales" ? (
+            <Fabric pattern={cloth.pattern} ground={cloth.ground} ink={cloth.ink} accent={cloth.accent} className="person-swatch" />
+          ) : null}
+          <div>
+            <strong>{person.name}</strong>
+            <p>
+              {person.phone} · {person.area}
+            </p>
+            <small>
+              {person.role === "sales"
+                ? `${ping ? modeLabel(ping.mode) : "On the route"}${ping?.live ? " · live" : ""} · ${inr(take)} today`
+                : roleLabel(person.role)}
+            </small>
+            <div className="perm-chips">
+              {granted.slice(0, 4).map((perm) => (
+                <span key={perm} className="perm-chip">{permLabel(perm)}</span>
+              ))}
+              {granted.length > 4 ? <span className="perm-chip more">+{granted.length - 4}</span> : null}
+            </div>
+          </div>
+        </div>
+        {extra}
+      </article>
+    );
+  }
+
+  if (!canTeam) {
+    return (
+      <div>
+        <header className="page-head">
+          <p className="eyebrow">Team</p>
+          <h1>Team</h1>
+          <p className="lede">Managing logins and permissions is off for this login. Ask the super admin for the team permission.</p>
+        </header>
+      </div>
+    );
   }
 
   return (
     <div>
       <header className="page-head">
-        <p className="eyebrow">Ten on the road, and the desk behind them</p>
+        <p className="eyebrow">Every login, every permission</p>
         <h1>Team</h1>
-        <p className="lede">Sales show the collections. Admin and super admin decide what goes into them.</p>
+        <p className="lede">
+          Sales and customers sign in with phone + PIN. Tick exactly what each login can do — it applies on the app and the website.
+        </p>
       </header>
-      <h2 className="section-label">The road</h2>
+      <h2 className="section-label">The road · sales</h2>
       <div className="people">
-        {sales.map((person) => {
-          const cloth = swatch(person.id);
-          const ping = pings.find((item) => item.salesId === person.id);
-          const take = orders
-            .filter((order) => order.salesId === person.id && isToday(order.at))
-            .reduce((sum, order) => sum + lineTotal(order.lines), 0);
-          return (
-            <Link key={person.id} href={`/team/${person.id}`} className="person-card">
-              <Fabric
-                pattern={cloth.pattern}
-                ground={cloth.ground}
-                ink={cloth.ink}
-                accent={cloth.accent}
-                className="person-swatch"
-              />
-              <div>
-                <strong>{person.name}</strong>
-                <p>
-                  {person.phone} · {person.area}
-                </p>
-                <small>
-                  {ping ? modeLabel(ping.mode) : "On the route"}
-                  {ping?.live ? " · live" : ""} · {inr(take)} today
-                </small>
+        {sales.map((person) =>
+          personCard(
+            person,
+            canTeam ? (
+              <div className="person-actions">
+                <Link href={`/team/${person.id}`}>Book</Link>
+                <button type="button" className="text-btn" onClick={() => (editing === person.id ? setEditing(null) : startEdit(person))}>
+                  {editing === person.id ? "Close" : "Permissions"}
+                </button>
               </div>
-            </Link>
-          );
-        })}
+            ) : null,
+          ),
+        )}
       </div>
       <h2 className="section-label">Customers</h2>
       <div className="people">
         {customers.length === 0 ? <p className="empty">No customer logins yet.</p> : null}
-        {customers.map((person) => (
-          <Link key={person.id} href={`/team/${person.id}`} className="person-card plain">
-            <div>
-              <strong>{person.name}</strong>
-              <p>
-                {person.phone} · {person.area}
-              </p>
-              <small>{roleLabel(person.role)}</small>
-            </div>
-          </Link>
-        ))}
+        {customers.map((person) =>
+          personCard(
+            person,
+            canTeam ? (
+              <div className="person-actions">
+                <Link href={`/team/${person.id}`}>Book</Link>
+                <button type="button" className="text-btn" onClick={() => (editing === person.id ? setEditing(null) : startEdit(person))}>
+                  {editing === person.id ? "Close" : "Permissions"}
+                </button>
+              </div>
+            ) : null,
+          ),
+        )}
       </div>
       <h2 className="section-label">The desk</h2>
       <div className="people desk">
-        {desk.map((person) => (
-          <Link key={person.id} href={`/team/${person.id}`} className="person-card plain">
-            <div>
-              <strong>{person.name}</strong>
-              <p>
-                {person.phone} · {roleLabel(person.role)}
-              </p>
-              <small>{person.area}</small>
-            </div>
-          </Link>
-        ))}
+        {desk.map((person) =>
+          personCard(
+            person,
+            canTeam && person.id !== "super" ? (
+              <div className="person-actions">
+                <Link href={`/team/${person.id}`}>Book</Link>
+                <button type="button" className="text-btn" onClick={() => (editing === person.id ? setEditing(null) : startEdit(person))}>
+                  {editing === person.id ? "Close" : "Permissions"}
+                </button>
+              </div>
+            ) : null,
+          ),
+        )}
       </div>
-      {session?.role === "super" ? (
+      {editing && draft ? (
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Edit {people.find((item) => item.id === editing)?.name}</h2>
+            <p>Phone + PIN is the login. Permissions apply on the app and this website.</p>
+          </div>
+          <div className="form-grid">
+            <label className="field">
+              <span>Name</span>
+              <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+            </label>
+            <label className="field">
+              <span>Phone · login</span>
+              <input value={draft.phone} inputMode="tel" onChange={(event) => setDraft({ ...draft, phone: event.target.value })} />
+            </label>
+            <label className="field">
+              <span>Area</span>
+              <input value={draft.area} onChange={(event) => setDraft({ ...draft, area: event.target.value })} />
+            </label>
+            <label className="field">
+              <span>Role</span>
+              <select
+                value={draft.role}
+                onChange={(event) => setDraft({ ...draft, role: event.target.value as Role })}
+                disabled={people.find((item) => item.id === editing)?.role === "super"}
+              >
+                <option value="sales">Sales</option>
+                <option value="user">Customer</option>
+                <option value="admin">Admin</option>
+                {people.find((item) => item.id === editing)?.role === "super" ? <option value="super">Super admin</option> : null}
+              </select>
+            </label>
+            <label className="field">
+              <span>PIN</span>
+              <input
+                inputMode="numeric"
+                maxLength={4}
+                value={draft.pin}
+                onChange={(event) => setDraft({ ...draft, pin: event.target.value.replace(/\D/g, "").slice(0, 4) })}
+                placeholder="4 digits"
+              />
+            </label>
+          </div>
+          <p className="eyebrow" style={{ margin: "14px 0 8px" }}>Permissions</p>
+          <PermGrid
+            value={draft.perms}
+            onChange={(next) => setDraft({ ...draft, perms: next })}
+            lockedSuper={people.find((item) => item.id === editing)?.role === "super"}
+          />
+          {editError ? <p className="notice">{editError}</p> : null}
+          {editNote ? <p className="gate-hint">{editNote}</p> : null}
+          <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+            <button className="btn primary" type="button" onClick={() => void saveEdit(people.find((item) => item.id === editing)!)}>
+              Save changes
+            </button>
+            <button className="btn quiet" type="button" onClick={() => { setEditing(null); setDraft(null); }}>
+              Cancel
+            </button>
+          </div>
+        </section>
+      ) : null}
+      {canTeam ? (
       <form className="panel" onSubmit={submit}>
         <div className="panel-head">
           <h2>Create a login</h2>
-          <p>They sign in with their phone number and a 4-digit PIN. Sales and customers open the showroom. Admin stays on the desk.</p>
+          <p>Phone number + 4-digit PIN is the login. Pick the permissions — they apply on the app and the website.</p>
         </div>
         <div className="form-grid">
           <label className="field">
@@ -135,12 +339,7 @@ export function TeamView() {
           </label>
           <label className="field">
             <span>Phone · login</span>
-            <input
-              value={phone}
-              inputMode="tel"
-              onChange={(event) => setPhone(event.target.value)}
-              placeholder="98XXX XXXXX"
-            />
+            <input value={phone} inputMode="tel" onChange={(event) => setPhone(event.target.value)} placeholder="98XXX XXXXX" />
           </label>
           <label className="field">
             <span>Login ID · optional</span>
@@ -174,6 +373,8 @@ export function TeamView() {
             </select>
           </label>
         </div>
+        <p className="eyebrow" style={{ margin: "14px 0 8px" }}>Permissions</p>
+        <PermGrid value={perms} onChange={setPerms} />
         {error ? <p className="notice">{error}</p> : null}
         {made ? <p className="gate-hint">{made}</p> : null}
         <button className="btn primary" type="submit">
