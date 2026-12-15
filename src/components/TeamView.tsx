@@ -2,17 +2,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Fabric, PRESETS } from "@/components/Fabric";
 import { can, inr, isToday, lineTotal, modeLabel, permLabel, PERMISSIONS, roleLabel } from "@/lib/format";
 import { useHouse } from "@/lib/store";
 import { useLivePings } from "@/lib/use-live";
 import type { Permission, Person, Role } from "@/lib/types";
-
-function swatch(id: string) {
-  let n = 0;
-  for (const char of id) n += char.charCodeAt(0);
-  return PRESETS[n % PRESETS.length];
-}
 
 function PermGrid({
   value,
@@ -41,6 +34,7 @@ function PermGrid({
             onClick={() => toggle(perm.id)}
             title={perm.hint}
           >
+            <span className="perm-check" aria-hidden>{on ? "✓" : ""}</span>
             <strong>{perm.label}</strong>
             <small>{perm.hint}</small>
           </button>
@@ -160,33 +154,41 @@ export function TeamView() {
   }
 
   function personCard(person: Person, extra?: React.ReactNode) {
-    const cloth = swatch(person.id);
     const ping = pings.find((item) => item.salesId === person.id);
     const take = orders
       .filter((order) => order.salesId === person.id && isToday(order.at))
       .reduce((sum, order) => sum + lineTotal(order.lines), 0);
     const granted = permsOf(person);
+    const initials = person.name
+      .split(" ")
+      .map((part) => part[0])
+      .slice(0, 2)
+      .join("")
+      .toUpperCase();
     return (
       <article key={person.id} className="person-card-wrap">
-        <div className={person.role === "sales" ? "person-card" : "person-card plain"}>
-          {person.role === "sales" ? (
-            <Fabric pattern={cloth.pattern} ground={cloth.ground} ink={cloth.ink} accent={cloth.accent} className="person-swatch" />
-          ) : null}
+        <div className="person-card">
+          <span className={`person-avatar ${person.role}`} aria-hidden>{initials}</span>
           <div>
-            <strong>{person.name}</strong>
+            <div className="person-name-row">
+              <strong>{person.name}</strong>
+              <span className={`role-badge ${person.role}`}>{roleLabel(person.role)}</span>
+            </div>
             <p>
               {person.phone} · {person.area}
             </p>
             <small>
               {person.role === "sales"
                 ? `${ping ? modeLabel(ping.mode) : "On the route"}${ping?.live ? " · live" : ""} · ${inr(take)} today`
-                : roleLabel(person.role)}
+                : person.role === "user"
+                  ? `${granted.length} of ${PERMISSIONS.length} permissions`
+                  : roleLabel(person.role)}
             </small>
             <div className="perm-chips">
               {granted.slice(0, 4).map((perm) => (
                 <span key={perm} className="perm-chip">{permLabel(perm)}</span>
               ))}
-              {granted.length > 4 ? <span className="perm-chip more">+{granted.length - 4}</span> : null}
+              {granted.length > 4 ? <span className="perm-chip more">+{granted.length - 4} more</span> : null}
             </div>
           </div>
         </div>
@@ -216,7 +218,7 @@ export function TeamView() {
           Sales and customers sign in with phone + PIN. Tick exactly what each login can do — it applies on the app and the website.
         </p>
       </header>
-      <h2 className="section-label">The road · sales</h2>
+      <h2 className="section-label">The road · sales <span className="count">{sales.length}</span></h2>
       <div className="people">
         {sales.map((person) =>
           personCard(
@@ -232,7 +234,7 @@ export function TeamView() {
           ),
         )}
       </div>
-      <h2 className="section-label">Customers</h2>
+      <h2 className="section-label">Customers <span className="count">{customers.length}</span></h2>
       <div className="people">
         {customers.length === 0 ? <p className="empty">No customer logins yet.</p> : null}
         {customers.map((person) =>
@@ -249,7 +251,7 @@ export function TeamView() {
           ),
         )}
       </div>
-      <h2 className="section-label">The desk</h2>
+      <h2 className="section-label">The desk <span className="count">{desk.length}</span></h2>
       <div className="people desk">
         {desk.map((person) =>
           personCard(
@@ -268,7 +270,12 @@ export function TeamView() {
       {editing && draft ? (
         <section className="panel">
           <div className="panel-head">
-            <h2>Edit {people.find((item) => item.id === editing)?.name}</h2>
+            <div className="person-name-row">
+              <h2>Edit {people.find((item) => item.id === editing)?.name}</h2>
+              <span className={`role-badge ${people.find((item) => item.id === editing)?.role ?? "sales"}`}>
+                {roleLabel(people.find((item) => item.id === editing)?.role ?? "sales")}
+              </span>
+            </div>
             <p>Phone + PIN is the login. Permissions apply on the app and this website.</p>
           </div>
           <div className="form-grid">

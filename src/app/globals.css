@@ -673,19 +673,60 @@ img { max-width: 100%; display: block; }
   align-items: center;
 }
 
-.section-label { font-size: 22px; margin: 8px 0 12px; }
+.section-label { font-size: 22px; margin: 8px 0 12px; display: flex; align-items: baseline; gap: 10px; }
+.section-label .count {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--maroon);
+  background: rgba(122, 36, 48, 0.08);
+  border: 1px solid rgba(122, 36, 48, 0.16);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
 .people { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 22px; }
 .person-card {
   display: grid;
-  grid-template-columns: 72px 1fr;
+  grid-template-columns: 52px 1fr;
   gap: 12px;
   align-items: center;
-  padding: 8px;
+  padding: 12px;
   border-radius: 18px;
   border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.45);
+  background: rgba(255, 255, 255, 0.55);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
+.person-card:hover { border-color: rgba(122, 36, 48, 0.35); box-shadow: 0 6px 18px rgba(60, 30, 30, 0.08); transform: translateY(-1px); }
 .person-card.plain { grid-template-columns: 1fr; padding: 14px; }
+.person-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #fff;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.35), 0 4px 10px rgba(0, 0, 0, 0.12);
+}
+.person-avatar.super { background: linear-gradient(135deg, #2b2118, #4a3040); }
+.person-avatar.admin { background: linear-gradient(135deg, #3d3560, #5b4a8a); }
+.person-avatar.sales { background: linear-gradient(135deg, #5c1220, #7a2430); }
+.person-avatar.user { background: linear-gradient(135deg, #8a5a2a, #b5651d); }
+.person-name-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.person-name-row strong { font-size: 15px; }
+.role-badge {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.role-badge.super { background: #2b2118; color: #f3e9d2; }
+.role-badge.admin { background: #5b4a8a; color: #fff; }
+.role-badge.sales { background: #7a2430; color: #fff; }
+.role-badge.user { background: #b5651d; color: #fff; }
 .person-swatch { height: 88px; border-radius: 12px; }
 .person-card p, .person-card small { color: var(--muted); }
 .person-card-wrap { display: flex; flex-direction: column; gap: 6px; }
@@ -702,23 +743,43 @@ img { max-width: 100%; display: block; }
   padding: 2px 8px;
 }
 .perm-chip.more { color: var(--muted); background: rgba(0,0,0,0.04); border-color: var(--line); }
-.perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.perm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
 .perm {
+  position: relative;
   text-align: left;
   border: 1px solid var(--line);
   border-radius: 12px;
-  padding: 10px 12px;
+  padding: 10px 12px 10px 34px;
   background: rgba(255,255,255,0.5);
   cursor: pointer;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+.perm:hover:not(:disabled) { border-color: rgba(122, 36, 48, 0.4); }
+.perm-check {
+  position: absolute;
+  left: 10px;
+  top: 12px;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1.5px solid var(--line);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 800;
+  color: transparent;
+  transition: all 0.15s ease;
 }
 .perm strong { font-size: 13px; color: var(--ink); }
 .perm small { font-size: 11px; color: var(--muted); }
-.perm.on { border-color: var(--maroon); background: rgba(122, 36, 48, 0.07); }
+.perm.on { border-color: var(--maroon); background: rgba(122, 36, 48, 0.07); box-shadow: 0 2px 8px rgba(122, 36, 48, 0.08); }
 .perm.on strong { color: var(--maroon); }
-.perm:disabled { opacity: 0.55; cursor: default; }
+.perm.on .perm-check { background: var(--maroon); border-color: var(--maroon); color: #fff; }
+.perm:disabled { opacity: 0.6; cursor: default; }
+.perm:disabled .perm-check { background: var(--gold-soft, #e8d9b8); border-color: var(--gold, #b58a2e); color: #6b4d12; }
 
 @media (max-width: 980px) {
   .gate, .shell, .floor-grid, .charts, .room-body, .catalog, .product-grid, .piece-grid, .sheet-grid, .people, .form-grid {
