@@ -5,7 +5,6 @@ import * as Location from "expo-location";
 import * as FileSystem from "expo-file-system/legacy";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ActivityIndicator,
   Animated,
   BackHandler,
   AppState,
@@ -2628,18 +2627,27 @@ function ClothCard({
   const off = item.mrp > item.price ? Math.round((1 - item.price / item.mrp) * 100) : 0;
   const photoHeight = Math.round(tile * 1.34);
   const [loaded, setLoaded] = useState(false);
+  const shimmerX = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const anim = Animated.loop(Animated.timing(shimmerX, { toValue: 1, duration: 1300, useNativeDriver: true }));
+    anim.start();
+    return () => anim.stop();
+  }, [shimmerX]);
+  const shimmerShift = shimmerX.interpolate({ inputRange: [0, 1], outputRange: [-tile * 0.7, tile * 1.4] });
   return (
     <View style={[styles.dealCard, { width: tile }]}>
       <View style={[styles.tile, { height: photoHeight }]}>
         {!loaded ? (
           <View style={styles.tileLoader}>
-            <ActivityIndicator size="small" color="#a97b2f" />
+            <Animated.View style={[styles.tileShine, { width: tile * 0.7, transform: [{ translateX: shimmerShift }] }]}>
+              <LinearGradient colors={["rgba(255,255,255,0)", "rgba(255,255,255,0.6)", "rgba(255,255,255,0)"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1 }} />
+            </Animated.View>
           </View>
         ) : null}
         <Pressable onPress={onOpen} style={StyleSheet.absoluteFill}>
           <Image
             source={item.source}
-            resizeMode={item.id.startsWith("u") ? "contain" : "cover"}
+            resizeMode="contain"
             style={[StyleSheet.absoluteFill, { opacity: loaded ? 1 : 0 }]}
             onLoadStart={() => setLoaded(false)}
             onLoad={() => setLoaded(true)}
@@ -3169,7 +3177,8 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   tile: { borderRadius: 14, overflow: "hidden", backgroundColor: "#efe4da" },
-  tileLoader: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, alignItems: "center", justifyContent: "center", backgroundColor: "#efe4da" },
+  tileLoader: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, overflow: "hidden", backgroundColor: "#e9ded0" },
+  tileShine: { position: "absolute", top: 0, bottom: 0, left: 0 },
   offBadge: {
     position: "absolute",
     top: 10,
