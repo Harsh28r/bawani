@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { readFieldOrders, saveFieldOrder } from "@/lib/order-disk";
+import { readFieldOrders, saveFieldOrder, updateFieldOrderStatus } from "@/lib/order-disk";
 
 export const dynamic = "force-dynamic";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,PATCH,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
   "Cache-Control": "no-store",
 };
@@ -74,6 +74,25 @@ export async function POST(request: Request) {
     return NextResponse.json({ order }, { headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the order.";
+    return NextResponse.json({ error: message }, { status: 503, headers });
+  }
+}
+
+export async function PATCH(request: Request) {
+  const body = (await request.json()) as { id?: string; status?: string };
+  const id = body.id?.trim() ?? "";
+  const status = body.status?.trim() ?? "";
+  if (!id || !status) {
+    return NextResponse.json({ error: "Order id and status are required." }, { status: 400, headers });
+  }
+  try {
+    const found = await updateFieldOrderStatus(id, status);
+    if (!found) {
+      return NextResponse.json({ error: "No such order." }, { status: 404, headers });
+    }
+    return NextResponse.json({ ok: true }, { headers });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not update the order.";
     return NextResponse.json({ error: message }, { status: 503, headers });
   }
 }

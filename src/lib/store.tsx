@@ -700,12 +700,21 @@ export function Providers({ children }: { children: React.ReactNode }) {
       },
       receiveFieldOrders: (incoming) => {
         const house = dataRef.current;
-        const known = new Set(house.orders.map((order) => order.id));
+        const known = new Map(house.orders.map((order) => [order.id, order] as const));
         const fresh = incoming.filter((order) => order.id && !known.has(order.id));
-        if (fresh.length === 0) return;
+        const moved = incoming.filter(
+          (order) => order.id && order.status && known.get(order.id)?.status !== order.status,
+        );
+        if (fresh.length === 0 && moved.length === 0) return;
         const products = house.products.map((product) => ({ ...product }));
         const customers = [...house.customers];
         const orders = [...house.orders];
+        for (const field of moved) {
+          const at = orders.findIndex((order) => order.id === field.id);
+          if (at >= 0 && field.status) {
+            orders[at] = { ...orders[at], status: field.status as OrderStatus };
+          }
+        }
         for (const field of fresh) {
           customers.unshift({
             id: `kf-${field.id}`,
@@ -730,7 +739,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             lat: field.lat || 0,
             lng: field.lng || 0,
             lines,
-            status: "placed",
+            status: (field.status as OrderStatus) ?? "placed",
             note: field.note,
             at: field.at,
           });
@@ -745,6 +754,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
           orders: dataRef.current.orders.map((order) =>
             order.id === orderId ? { ...order, status } : order,
           ),
+        });
+        void fetch("/api/orders", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: orderId, status }),
+        }).catch(() => {
+          /* the desk copy is already saved */
         });
       },
       resetHouse: () => {

@@ -83,6 +83,32 @@ export async function checkLogin(phone: string, pin: string) {
   }
 }
 
+export const APP_VERSION = "1.1.0";
+
+export type AppRelease = { version: string; apk: string };
+
+export async function fetchAppRelease(): Promise<AppRelease | null> {
+  try {
+    const response = await fetch(`${houseOrigin()}/api/version`);
+    if (!response.ok) return null;
+    const body = (await response.json()) as { version?: string; apk?: string };
+    if (!body.version || !body.apk) return null;
+    return { version: body.version, apk: body.apk };
+  } catch {
+    return null;
+  }
+}
+
+export function isNewerVersion(latest: string, current: string) {
+  const a = latest.split(".").map((part) => parseInt(part, 10) || 0);
+  const b = current.split(".").map((part) => parseInt(part, 10) || 0);
+  for (let index = 0; index < Math.max(a.length, b.length); index += 1) {
+    const diff = (a[index] ?? 0) - (b[index] ?? 0);
+    if (diff !== 0) return diff > 0;
+  }
+  return false;
+}
+
 export async function sendFieldOrder(order: {
   id: string;
   salesId: string;

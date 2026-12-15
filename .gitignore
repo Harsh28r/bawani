@@ -42,3 +42,6 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# bundled APK for in-app updates (deployed via vercel CLI, not git)
+public/apk/

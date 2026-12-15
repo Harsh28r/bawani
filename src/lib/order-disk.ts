@@ -51,3 +51,9 @@ export async function saveFieldOrder(input: Omit<FieldOrder, "code" | "at"> & { 
   await collection.insertOne({ ...order, _id: order.id });
   return order;
 }
+
+export async function updateFieldOrderStatus(id: string, status: string): Promise<boolean> {
+  const collection = await ready();
+  const result = await collection.updateOne({ _id: id }, { $set: { status } });
+  return result.matchedCount > 0;
+}

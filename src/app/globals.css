@@ -7,9 +7,9 @@
   --ink: #1b1612;
   --muted: #6d6258;
   --line: rgba(27, 22, 18, 0.14);
-  --maroon: #7a2430;
-  --maroon-deep: #3c1018;
-  --gold: #b08958;
+  --maroon: #7a1f3f;
+  --maroon-deep: #33101f;
+  --gold: #b98d2f;
   --gold-soft: #e6d3ae;
   --leaf: #234239;
   --shadow: 0 24px 60px rgba(60, 16, 24, 0.08);
@@ -217,7 +217,112 @@ img { max-width: 100%; display: block; }
 .text-btn { background: none; border: 0; padding: 0; text-decoration: underline; text-underline-offset: 3px; width: fit-content; }
 .stage .text-btn { color: var(--maroon); }
 
-.stage { padding: 32px 36px 72px; min-width: 0; }
+.stage { padding: 32px 36px 72px; min-width: 0; position: relative; }
+
+.update-bar {
+  position: sticky;
+  top: 12px;
+  z-index: 40;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--maroon-deep);
+  color: var(--ivory);
+  font-size: 14px;
+}
+.update-bar button {
+  border: 0;
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--maroon-deep);
+  font-weight: 700;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+
+.bell-wrap { position: absolute; top: 28px; right: 36px; z-index: 35; }
+.bell-btn {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--ivory);
+  color: var(--maroon);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 8px 20px rgba(51, 16, 31, 0.12);
+}
+.bell-btn:hover { background: #fff; }
+.bell-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #9e2b45;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+.bell-panel {
+  position: absolute;
+  right: 0;
+  top: 50px;
+  width: min(380px, calc(100vw - 48px));
+  max-height: min(480px, 70vh);
+  overflow: auto;
+  background: var(--ivory);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.bell-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  background: var(--ivory);
+  border-bottom: 1px solid var(--line);
+}
+.note-list { list-style: none; margin: 0; padding: 6px; display: grid; gap: 4px; }
+.note {
+  display: flex;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+.note.read { opacity: 0.55; }
+.note-body { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.note-body strong { font-size: 14px; }
+.note-body span { font-size: 13px; color: var(--muted); }
+.note-body small { font-size: 11px; color: var(--muted); }
+.note-side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
+.note-thumbs { display: flex; gap: 4px; }
+.note-thumbs img { width: 34px; height: 44px; object-fit: cover; border-radius: 6px; border: 1px solid rgba(230, 211, 174, 0.4); }
+.note-side a { font-size: 12px; font-weight: 700; color: var(--maroon); }
+.note-side button {
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.note-side button:hover { color: #9e2b45; }
 .page-head { margin-bottom: 22px; max-width: 760px; }
 .lede { color: var(--muted); font-size: 18px; margin-top: 10px; max-width: 62ch; }
 .split-head { display: flex; justify-content: space-between; gap: 18px; align-items: end; max-width: none; }
@@ -660,6 +765,8 @@ img { max-width: 100%; display: block; }
 .order-row h2 { font-size: 22px; }
 .order-side { display: grid; justify-items: end; gap: 8px; }
 .line-names { font-size: 14px; }
+.order-photos { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.order-photos img { width: 44px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid rgba(230, 211, 174, 0.4); }
 
 .place-list { margin-top: 22px; display: grid; gap: 22px; }
 .place-list section header { display: flex; justify-content: space-between; gap: 12px; align-items: end; }

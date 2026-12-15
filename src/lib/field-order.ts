@@ -16,4 +16,5 @@ export type FieldOrder = {
   total: number;
   lat: number;
   lng: number;
+  status?: string;
 };

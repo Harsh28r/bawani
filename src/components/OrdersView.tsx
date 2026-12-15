@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { ago, can, inr, isFieldRole, lineTotal, nextStatus, statusLabel } from "@/lib/format";
 import { useHouse } from "@/lib/store";
@@ -14,7 +15,7 @@ const FILTERS: { id: "all" | OrderStatus; label: string }[] = [
 ];
 
 export function OrdersView() {
-  const { orders, people, customers, session, setStatus } = useHouse();
+  const { orders, people, customers, products, session, setStatus } = useHouse();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("all");
   const [query, setQuery] = useState("");
   if (!can(session, "orders")) {
@@ -90,6 +91,14 @@ export function OrdersView() {
                   {order.note ? ` · ${order.note}` : ""}
                 </p>
                 <p className="line-names">{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</p>
+                <div className="order-photos">
+                  {order.lines.map((line) => {
+                    const product = products.find((item) => item.id === line.productId);
+                    return product?.photo ? (
+                      <Image key={`${order.id}-${line.productId}`} src={product.photo} alt={line.name} width={44} height={56} unoptimized />
+                    ) : null;
+                  })}
+                </div>
               </div>
               <div className="order-side">
                 <strong>{inr(lineTotal(order.lines))}</strong>

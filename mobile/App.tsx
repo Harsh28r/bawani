@@ -9,6 +9,7 @@ import {
   BackHandler,
   AppState,
   FlatList,
+  Linking,
   PanResponder,
   Image,
   ImageSourcePropType,
@@ -23,7 +24,7 @@ import {
 } from "react-native";
 import appLogo from "./assets/logo.jpg";
 import { Kind, collections, inr, pieces, sales, shops } from "./src/catalog";
-import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, type HouseCategory, type HouseSection, type Permission } from "./src/house";
+import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, fetchAppRelease, isNewerVersion, APP_VERSION, type HouseCategory, type HouseSection, type Permission } from "./src/house";
 import { saveClothPhotos, shareOnWhatsApp } from "./src/cloth-files";
 import { photoOf, photosOf } from "./src/photos";
 
@@ -147,6 +148,7 @@ export default function App() {
   const [person, setPerson] = useState<Rep | null>(null);
   const [sessionPin, setSessionPin] = useState("");
   const [sessionReady, setSessionReady] = useState(false);
+  const [updateApk, setUpdateApk] = useState<string | null>(null);
   const [profilePhone, setProfilePhone] = useState("");
   const [profileArea, setProfileArea] = useState("");
   const [profileNote, setProfileNote] = useState<string | null>(null);
@@ -245,6 +247,18 @@ export default function App() {
         if (live) setSessionReady(true);
       }
     })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    void fetchAppRelease().then((release) => {
+      if (live && release && isNewerVersion(release.version, APP_VERSION)) {
+        setUpdateApk(release.apk);
+      }
+    });
     return () => {
       live = false;
     };
@@ -703,6 +717,22 @@ export default function App() {
         <View style={styles.bootBar}>
           <Animated.View style={[styles.bootBarFill, { width: shimmer }]} />
         </View>
+      </LinearGradient>
+    );
+  }
+
+  if (updateApk) {
+    return (
+      <LinearGradient colors={["#2e0d1b", "#7a1f3f", "#a4552f"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.bootRoot}>
+        <StatusBar style="light" />
+        <Image source={appLogo} style={styles.bootLogo} />
+        <Text style={styles.bootBrand}>Update available</Text>
+        <Text style={styles.bootSub}>A newer version of Bhavani is ready. Download it to continue.</Text>
+        <Pressable style={styles.signButton} onPress={() => void Linking.openURL(updateApk)}>
+          <Text style={styles.signButtonText}>Download update</Text>
+          <Ionicons name="download-outline" size={18} color="#fff" />
+        </Pressable>
+        <Text style={styles.signHint}>You are on v{APP_VERSION}</Text>
       </LinearGradient>
     );
   }
