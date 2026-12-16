@@ -196,6 +196,28 @@ export default function App() {
   const sessionBooted = useRef(false);
   const bootPulse = useRef(new Animated.Value(0)).current;
   const sessionFile = `${FileSystem.documentDirectory}sutra-session.json`;
+  const bagFile = `${FileSystem.documentDirectory}sutra-bag.json`;
+  const ordersFile = `${FileSystem.documentDirectory}sutra-orders.json`;
+
+  async function persistBag() {
+    try {
+      await FileSystem.writeAsStringAsync(bagFile, JSON.stringify({ wish, tray }));
+    } catch {
+      /* bag stays in memory */
+    }
+  }
+
+  async function persistOrders() {
+    try {
+      const data: Record<string, PastOrder[]> = {};
+      orderBook.forEach((list, key) => {
+        data[key] = list;
+      });
+      await FileSystem.writeAsStringAsync(ordersFile, JSON.stringify(data));
+    } catch {
+      /* history stays in memory */
+    }
+  }
 
   useEffect(() => {
     const loop = Animated.loop(
@@ -207,6 +229,31 @@ export default function App() {
     loop.start();
     return () => loop.stop();
   }, [bootPulse]);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const bagInfo = await FileSystem.getInfoAsync(bagFile);
+        if (bagInfo.exists) {
+          const bag = JSON.parse(await FileSystem.readAsStringAsync(bagFile)) as {
+            wish?: Record<string, true>;
+            tray?: Record<string, number>;
+          };
+          if (bag.wish) setWish(bag.wish);
+          if (bag.tray) setTray(bag.tray);
+        }
+        const ordersInfo = await FileSystem.getInfoAsync(ordersFile);
+        if (ordersInfo.exists) {
+          const saved = JSON.parse(await FileSystem.readAsStringAsync(ordersFile)) as Record<string, PastOrder[]>;
+          Object.entries(saved).forEach(([key, list]) => {
+            if (Array.isArray(list)) orderBook.set(key, list);
+          });
+        }
+      } catch {
+        /* fresh install — empty bag and history */
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -263,6 +310,12 @@ export default function App() {
       live = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!sessionBooted.current) return;
+    void persistBag();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wish, tray]);
 
   useEffect(() => {
     if (!sessionBooted.current) return;
@@ -579,6 +632,7 @@ export default function App() {
     setTray({});
     setWish({});
     setZoomOpen(false);
+    void FileSystem.deleteAsync(bagFile, { idempotent: true }).catch(() => {});
   }
 
   function remember(order: PastOrder) {
@@ -587,6 +641,7 @@ export default function App() {
     orderBook.set(person.id, next);
     setHistory(next);
     setReading(order);
+    void persistOrders();
   }
 
   async function tellDesk(order: PastOrder) {
@@ -616,6 +671,7 @@ export default function App() {
     setHistory((current) => {
       const next = current.map(stamp);
       orderBook.set(person.id, next);
+      void persistOrders();
       return next;
     });
     setReading((current) => (current ? stamp(current) : current));
@@ -1129,6 +1185,10 @@ export default function App() {
               <Text style={styles.menuText}>Cart</Text>
               <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
             </Pressable>
+            <View style={[styles.menuRow, styles.menuLast, { pointerEvents: "none" }]}>
+              <Ionicons name="information-circle-outline" size={18} color="#8d736c" style={{ marginRight: 10 }} />
+              <Text style={[styles.menuText, { color: "#8d736c" }]}>Version {APP_VERSION}</Text>
+            </View>
           </View>
           <Pressable style={styles.signOutBtn} onPress={signOut}>
             <Ionicons name="log-out-outline" size={18} color="#9e2b45" />

@@ -36,12 +36,14 @@ export async function getRolePerms(): Promise<RolePerms> {
 }
 
 export async function saveRolePerms(perms: RolePerms) {
-  const clean: RolePerms = {};
+  const collection = await settings();
+  const existing = await getRolePerms();
+  const clean: RolePerms = { ...existing };
   for (const role of ["super", "admin", "sales", "user"] as const) {
     const list = perms[role];
     if (Array.isArray(list)) clean[role] = [...new Set(list.filter((item) => typeof item === "string"))];
   }
-  await (await settings()).updateOne({ _id: "rolePerms" }, { $set: { perms: clean } }, { upsert: true });
+  await collection.updateOne({ _id: "rolePerms" }, { $set: { perms: clean } }, { upsert: true });
   return clean;
 }
 
