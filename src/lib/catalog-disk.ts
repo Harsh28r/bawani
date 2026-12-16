@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { put } from "@vercel/blob";
 import { houseDb } from "./mongo";
 import { seedPieces, type SeedPiece } from "./photo-seed";
 
@@ -55,20 +56,18 @@ function asList(value: string | string[] | undefined, fallback: string[]) {
   return fallback;
 }
 
-type PhotoDoc = { _id: string; data: string };
-
-async function photoStore() {
-  return (await houseDb()).collection<PhotoDoc>("catalogPhotos");
-}
-
 async function savePhotoBlob(dataUrl: string) {
-  const match = /^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/.exec(dataUrl);
+  const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(dataUrl);
   if (!match) throw new Error("Add a photo of the cloth.");
-  const buffer = Buffer.from(match[1], "base64");
+  const buffer = Buffer.from(match[2], "base64");
   if (buffer.length < 32) throw new Error("That photo could not be read.");
   const id = `ph-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  await (await photoStore()).insertOne({ _id: id, data: dataUrl });
-  return `/api/photo/${id}`;
+  const blob = await put(`cloth/${id}.jpg`, buffer, {
+    access: "public",
+    contentType: match[1],
+    addRandomSuffix: false,
+  });
+  return blob.url;
 }
 
 export async function readCatalog() {
