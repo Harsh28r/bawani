@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { deleteLogin, findLogin, listLogins, saveLogin, saveRolePerms, type RolePerms } from "@/lib/login-disk";
+import { houseKeyOk } from "@/lib/house-key";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,15 @@ export function OPTIONS() {
   return new NextResponse(null, { headers });
 }
 
-export async function GET() {
+function locked(request: Request) {
+  return !houseKeyOk(request)
+    ? NextResponse.json({ error: "Locked." }, { status: 401, headers })
+    : null;
+}
+
+export async function GET(request: Request) {
+  const denied = locked(request);
+  if (denied) return denied;
   try {
     const { people, rolePerms } = await listLogins();
     return NextResponse.json({ people, rolePerms }, { headers });
@@ -39,6 +48,8 @@ export async function POST(request: Request) {
 }
 
 export async function PUT(request: Request) {
+  const denied = locked(request);
+  if (denied) return denied;
   const body = (await request.json()) as {
     id?: string;
     name?: string;
@@ -94,6 +105,8 @@ export async function PUT(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const denied = locked(request);
+  if (denied) return denied;
   const body = (await request.json()) as { id?: string; phone?: string };
   const key = body.id?.trim() || body.phone?.trim() || "";
   if (!key) {

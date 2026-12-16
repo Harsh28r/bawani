@@ -28,6 +28,7 @@ import type {
   TrayLine,
 } from "./types";
 import { can, kmBetween, lineTotal, uid } from "./format";
+import { houseKeyHeaders } from "./house-key";
 import { freshRoute } from "./live";
 
 const STORAGE_KEY = "sutra-house-v1";
@@ -337,7 +338,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
       persist(next);
       setSessionId(readSession());
       const sync = () =>
-        fetch("/api/logins")
+        fetch("/api/logins", { headers: houseKeyHeaders() })
           .then((response) => (response.ok ? response.json() : null))
           .then((payload: { people?: RemoteLogin[]; rolePerms?: Partial<Record<Role, string[]>> } | null) => {
             if (payload?.people?.length) {
@@ -655,7 +656,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         });
         void fetch("/api/logins", {
           method: "DELETE",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
           body: JSON.stringify({ id: target.id, phone: target.phone }),
         }).catch(() => {
           /* the website copy is already saved */
@@ -668,7 +669,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         try {
           const response = await fetch("/api/logins", {
             method: "PUT",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
             body: JSON.stringify({ rolePerms: perms }),
           });
           if (!response.ok) {
@@ -679,7 +680,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           return "Could not reach the server.";
         }
         try {
-          const response = await fetch("/api/logins", { cache: "no-store" });
+          const response = await fetch("/api/logins", { cache: "no-store", headers: houseKeyHeaders() });
           if (response.ok) {
             const payload = (await response.json()) as {
               people?: RemoteLogin[];
@@ -775,7 +776,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         const customer = customers.find((item) => item.id === customerId);
         void fetch("/api/orders", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
           body: JSON.stringify({
             id: order.id,
             code: order.code,
@@ -862,7 +863,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         });
         void fetch("/api/orders", {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
           body: JSON.stringify({ id: orderId, status }),
         }).catch(() => {
           /* the desk copy is already saved */

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { can, inr, isToday, lineTotal, modeLabel, permLabel, PERMISSIONS, ROLE_PERMS, roleLabel } from "@/lib/format";
 import { useHouse } from "@/lib/store";
+import { houseKeyHeaders } from "@/lib/house-key";
 import { useLivePings } from "@/lib/use-live";
 import type { Permission, Person, Role } from "@/lib/types";
 
@@ -134,7 +135,7 @@ export function TeamView() {
     try {
       await fetch("/api/logins", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
         body: JSON.stringify({
           phone: draft.phone,
           name: draft.name.trim(),
@@ -163,7 +164,7 @@ export function TeamView() {
     try {
       await fetch("/api/logins", {
         method: "PUT",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
         body: JSON.stringify({
           id: loginId.trim().toLowerCase() || undefined,
           name: name.trim(),

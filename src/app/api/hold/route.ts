@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { setPieceHold } from "@/lib/catalog-disk";
+import { houseKeyOk } from "@/lib/house-key";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,9 @@ export function OPTIONS() {
 }
 
 export async function POST(request: Request) {
+  if (!houseKeyOk(request)) {
+    return NextResponse.json({ error: "Locked." }, { status: 401, headers });
+  }
   const body = (await request.json()) as { id?: string; held?: boolean };
   const id = body.id?.trim() ?? "";
   if (!id) {

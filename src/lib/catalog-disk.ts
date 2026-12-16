@@ -55,15 +55,20 @@ function asList(value: string | string[] | undefined, fallback: string[]) {
   return fallback;
 }
 
-function writeImage(name: string, dataUrl: string) {
+type PhotoDoc = { _id: string; data: string };
+
+async function photoStore() {
+  return (await houseDb()).collection<PhotoDoc>("catalogPhotos");
+}
+
+async function savePhotoBlob(dataUrl: string) {
   const match = /^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/.exec(dataUrl);
   if (!match) throw new Error("Add a photo of the cloth.");
   const buffer = Buffer.from(match[1], "base64");
   if (buffer.length < 32) throw new Error("That photo could not be read.");
-  const dir = path.join(process.cwd(), "public", "uploads");
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, `${name}.jpg`), buffer);
-  return `/uploads/${name}.jpg`;
+  const id = `ph-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  await (await photoStore()).insertOne({ _id: id, data: dataUrl });
+  return `/api/photo/${id}`;
 }
 
 export async function readCatalog() {
@@ -103,9 +108,10 @@ export async function saveCatalogPhoto(input: {
   const known =
     seedPieces.some((piece) => piece.id === input.id) || store.added.some((piece) => piece.id === input.id);
   const id = known && input.id ? input.id : `u${Date.now().toString(36)}`;
-  const written = input.photos.map((item, index) =>
-    item.startsWith("data:image") ? writeImage(`${id}-${Date.now().toString(36)}-${index}`, item) : item,
-  );
+  const written: string[] = [];
+  for (const item of input.photos) {
+    written.push(item.startsWith("data:image") ? await savePhotoBlob(item) : item);
+  }
   const current = asList(store.photos[id], seedPieces.find((piece) => piece.id === id)?.photos ?? []);
   const photos = input.append ? [...current, ...written] : written;
   store.photos[id] = photos;

@@ -8,6 +8,7 @@ import { PresetRow } from "@/components/PresetRow";
 import { readPhotoFiles } from "@/lib/image";
 import { publishCatalogPhotos, publishCategory } from "@/lib/publish-photo";
 import { can } from "@/lib/format";
+import { houseKeyHeaders } from "@/lib/house-key";
 import { useHouse } from "@/lib/store";
 import type { Kind } from "@/lib/types";
 
@@ -18,7 +19,7 @@ function HomeSections({ collections }: { collections: { id: string; name: string
 
   useEffect(() => {
     let live = true;
-    void fetch("/api/sections")
+    void fetch("/api/sections", { headers: houseKeyHeaders() })
       .then((response) => response.json())
       .then((body: { sections?: { id: string; title: string; collectionId: string; trending?: boolean }[] }) => {
         if (live && Array.isArray(body.sections)) setRows(body.sections);
@@ -39,7 +40,7 @@ function HomeSections({ collections }: { collections: { id: string; name: string
     try {
       const response = await fetch("/api/sections", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
         body: JSON.stringify({ sections: rows }),
       });
       const body = (await response.json()) as {

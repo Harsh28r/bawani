@@ -24,7 +24,7 @@ import {
 } from "react-native";
 import appLogo from "./assets/logo.jpg";
 import { Kind, collections, inr, pieces, sales, shops } from "./src/catalog";
-import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, fetchAppRelease, isNewerVersion, APP_VERSION, type HouseCategory, type HouseSection, type Permission } from "./src/house";
+import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, fetchAppRelease, isNewerVersion, APP_VERSION, houseHeaders, type HouseCategory, type HouseSection, type Permission } from "./src/house";
 import { saveClothPhotos, shareOnWhatsApp } from "./src/cloth-files";
 import { photoOf, photosOf } from "./src/photos";
 
@@ -407,7 +407,7 @@ export default function App() {
     let live = true;
     async function pull() {
       try {
-        const response = await fetch(`${houseOrigin()}/api/orders`);
+        const response = await fetch(`${houseOrigin()}/api/orders`, { headers: houseHeaders() });
         if (response.ok) {
           const body = (await response.json()) as { orders?: DeskOrder[] };
           if (live && body.orders) setDeskOrders(body.orders);
@@ -855,7 +855,7 @@ export default function App() {
     try {
       const response = await fetch(`${houseOrigin()}/api/hold`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: houseHeaders(true),
         body: JSON.stringify({ id, held }),
       });
       if (!response.ok) throw new Error("hold");
@@ -984,8 +984,14 @@ export default function App() {
           </Text>
           <View style={styles.signCard}>
             <Text style={styles.signLabel}>{person.role === "user" ? "Deliver to" : "Client"}</Text>
-            {person.role === "user" ? null : <Field label="Name" value={buyer} onChange={setBuyer} />}
-            {person.role === "user" ? null : <Field label="Shop" value={shop} onChange={setShop} />}
+            {person.role === "user" ? (
+              <Text style={styles.lineName}>{person.name}{person.phone ? ` · ${person.phone}` : ""}</Text>
+            ) : (
+              <>
+                <Field label="Name" value={buyer} onChange={setBuyer} />
+                <Field label="Shop" value={shop} onChange={setShop} />
+              </>
+            )}
             <Text style={[styles.signLabel, { marginTop: 8 }]}>Address</Text>
             <Field label="Street, building" value={address} onChange={setAddress} multiline />
             <Field label="Area" value={place} onChange={setPlace} />
@@ -1025,7 +1031,9 @@ export default function App() {
                 setFormError("This login cannot write orders. Ask the desk for order access.");
                 return;
               }
-              if (!buyer.trim() || !address.trim() || !place.trim() || !city.trim() || postcode.trim().length < 6) {
+              const deliverBuyer = person.role === "user" ? person.name : buyer.trim();
+              const deliverShop = person.role === "user" ? person.name : shop.trim() || buyer.trim();
+              if (!deliverBuyer || !address.trim() || !place.trim() || !city.trim() || postcode.trim().length < 6) {
                 setFormError("Fill the name, street, area, city, and a 6-digit pin.");
                 return;
               }
@@ -1033,8 +1041,8 @@ export default function App() {
               const saved = {
                 id: `ord-${Date.now()}`,
                 at: Date.now(),
-                shop: shop.trim() || buyer.trim(),
-                buyer: buyer.trim(),
+                shop: deliverShop,
+                buyer: deliverBuyer,
                 address: fullAddress,
                 pin: postcode,
                 place: [place.trim(), city.trim()].filter(Boolean).join(", "),
@@ -2019,7 +2027,7 @@ function DeskHouse({
   useEffect(() => {
     if (tab !== "profile" || secRows !== null) return;
     let live = true;
-    void fetch(`${houseOrigin()}/api/sections`)
+    void fetch(`${houseOrigin()}/api/sections`, { headers: houseHeaders() })
       .then((response) => response.json())
       .then((body: { sections?: HouseSection[] }) => {
         if (live && Array.isArray(body.sections)) setSecRows(body.sections);
@@ -2046,7 +2054,7 @@ function DeskHouse({
     try {
       const response = await fetch(`${houseOrigin()}/api/sections`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: houseHeaders(true),
         body: JSON.stringify({ sections: rows }),
       });
       const body = (await response.json()) as { sections?: typeof rows; error?: string };

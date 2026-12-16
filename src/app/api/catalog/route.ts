@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readCategories } from "@/lib/category-disk";
 import { readCatalog, saveCatalogPhoto } from "@/lib/catalog-disk";
+import { houseKeyOk } from "@/lib/house-key";
 import { readSections } from "@/lib/section-disk";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +17,15 @@ export function OPTIONS() {
   return new NextResponse(null, { headers });
 }
 
-export async function GET() {
+function locked(request: Request) {
+  return !houseKeyOk(request)
+    ? NextResponse.json({ error: "Locked." }, { status: 401, headers })
+    : null;
+}
+
+export async function GET(request: Request) {
+  const denied = locked(request);
+  if (denied) return denied;
   try {
     return NextResponse.json(
       { pieces: await readCatalog(), categories: await readCategories(), sections: await readSections() },
@@ -29,6 +38,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const denied = locked(request);
+  if (denied) return denied;
   const body = (await request.json()) as {
     id?: string;
     collectionId?: string;

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { houseKeyOk } from "@/lib/house-key";
 import { readFieldOrders, saveFieldOrder, updateFieldOrderStatus } from "@/lib/order-disk";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,15 @@ export function OPTIONS() {
   return new NextResponse(null, { headers });
 }
 
-export async function GET() {
+function locked(request: Request) {
+  return !houseKeyOk(request)
+    ? NextResponse.json({ error: "Locked." }, { status: 401, headers })
+    : null;
+}
+
+export async function GET(request: Request) {
+  const denied = locked(request);
+  if (denied) return denied;
   try {
     return NextResponse.json({ orders: await readFieldOrders() }, { headers });
   } catch (error) {
@@ -24,6 +33,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const denied = locked(request);
+  if (denied) return denied;
   const body = (await request.json()) as {
     id?: string;
     salesId?: string;
@@ -83,6 +94,8 @@ export async function POST(request: Request) {
 }
 
 export async function PATCH(request: Request) {
+  const denied = locked(request);
+  if (denied) return denied;
   const body = (await request.json()) as { id?: string; status?: string };
   const id = body.id?.trim() ?? "";
   const status = body.status?.trim() ?? "";

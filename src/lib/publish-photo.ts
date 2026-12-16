@@ -1,3 +1,5 @@
+import { houseKeyHeaders } from "./house-key";
+
 export async function publishCategory(input: {
   id?: string;
   name: string;
@@ -12,7 +14,7 @@ export async function publishCategory(input: {
 }) {
   const response = await fetch("/api/categories", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
     body: JSON.stringify(input),
   });
   const body = (await response.json()) as {
@@ -38,7 +40,7 @@ export async function publishCatalogPhotos(input: {
 }) {
   const response = await fetch("/api/catalog", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
     body: JSON.stringify(input),
   });
   const body = (await response.json()) as {

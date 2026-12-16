@@ -89,7 +89,7 @@ export async function checkLogin(phone: string, pin: string) {
   }
 }
 
-export const APP_VERSION = "1.2.1";
+export const APP_VERSION = "1.2.2";
 
 export type AppRelease = { version: string; apk: string };
 
@@ -115,6 +115,15 @@ export function isNewerVersion(latest: string, current: string) {
   return false;
 }
 
+export const HOUSE_KEY = "bawani-house-9f2c7a1d4e";
+
+export function houseHeaders(json = false) {
+  return {
+    "x-house-key": HOUSE_KEY,
+    ...(json ? { "Content-Type": "application/json" } : {}),
+  } as Record<string, string>;
+}
+
 export async function sendFieldOrder(order: {
   id: string;
   salesId: string;
@@ -133,7 +142,7 @@ export async function sendFieldOrder(order: {
   try {
     const response = await fetch(`${houseOrigin()}/api/orders`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: houseHeaders(true),
       body: JSON.stringify(order),
     });
     if (!response.ok) return null;
@@ -169,7 +178,7 @@ export async function loadHouse() {
   const origins = __DEV__ ? [...new Set([houseOrigin(), deskLan])] : [liveHouse];
   for (const origin of origins) {
     try {
-      const response = await fetch(`${origin}/api/catalog?t=${Date.now()}`);
+      const response = await fetch(`${origin}/api/catalog?t=${Date.now()}`, { headers: houseHeaders() });
       if (!response.ok) {
         console.log("Sutra catalog", origin, response.status);
         continue;

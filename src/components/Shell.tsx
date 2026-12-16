@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { FieldOrder } from "@/lib/field-order";
 import { ago, can, inr, isFieldRole, PERMISSIONS, roleLabel, statusLabel } from "@/lib/format";
+import { houseKeyHeaders } from "@/lib/house-key";
 import type { OrderStatus, Permission } from "@/lib/types";
 import { Boot, useHouse } from "@/lib/store";
 
@@ -100,7 +101,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     let live = true;
     async function pull() {
       try {
-        const response = await fetch("/api/orders", { cache: "no-store" });
+        const response = await fetch("/api/orders", { cache: "no-store", headers: houseKeyHeaders() });
         if (!response.ok) return;
         const body = (await response.json()) as { orders?: FieldOrder[] };
         const list = body.orders ?? [];
