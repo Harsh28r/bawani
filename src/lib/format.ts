@@ -66,7 +66,7 @@ export const PERMISSIONS: { id: Permission; label: string; hint: string }[] = [
   { id: "team", label: "Manage team", hint: "Create logins and set permissions" },
 ];
 
-const ROLE_PERMS: Record<Role, Permission[]> = {
+export const ROLE_PERMS: Record<Role, Permission[]> = {
   super: PERMISSIONS.map((item) => item.id),
   admin: PERMISSIONS.map((item) => item.id).filter((id) => id !== "team"),
   sales: ["catalog", "order", "share", "download", "orders"],

@@ -133,8 +133,11 @@ interface House {
     area?: string;
     role?: Role;
     pin?: string;
-    perms?: Permission[];
+    perms?: Permission[] | null;
   }) => string | null;
+  deletePerson: (id: string) => string | null;
+  saveRolePerms: (perms: Partial<Record<Role, Permission[]>>) => Promise<string | null>;
+  rolePerms: Partial<Record<Role, Permission[]>>;
   placeOrder: (input: PlaceInput) => { order?: Order; error?: string };
   receiveFieldOrders: (incoming: FieldOrder[]) => void;
   setStatus: (orderId: string, status: OrderStatus) => void;
@@ -234,6 +237,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [gps, setGps] = useState<Ping | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [remote, setRemote] = useState<Record<string, Ping>>({});
+  const [rolePerms, setRolePerms] = useState<Partial<Record<Role, Permission[]>>>({});
   const dataRef = useRef(data);
   const trayRef = useRef(tray);
   const sessionRef = useRef<Person | null>(null);
@@ -248,64 +252,72 @@ export function Providers({ children }: { children: React.ReactNode }) {
     : null;
   sessionRef.current = session;
 
-  const applyRemotePeople = useCallback((records: RemoteLogin[]) => {
-    const current = dataRef.current;
-    const people = [...current.people];
-    const merged: Person[] = [];
-    let changed = false;
-    for (const remote of records) {
-      if (!remote?.id) continue;
-      const remoteDigits = phoneDigits(remote.phone ?? "").slice(-10);
-      const index = people.findIndex(
-        (person) =>
-          person.id.toLowerCase() === remote.id.toLowerCase() ||
-          (remoteDigits.length >= 10 && phoneDigits(person.phone).slice(-10) === remoteDigits),
-      );
-      const perms = Array.isArray(remote.perms) ? (remote.perms as Permission[]) : undefined;
-      if (index >= 0) {
-        const prev = people[index];
-        const role = remoteRole(remote.role, prev.role);
-        const next: Person = {
-          ...prev,
-          name: remote.name?.trim() || prev.name,
-          role,
-          phone: remote.phone?.trim() || prev.phone,
-          area: remote.area?.trim() || prev.area,
-          title: personTitle(role),
-          perms: perms ?? prev.perms,
-        };
-        if (JSON.stringify(next) !== JSON.stringify(prev)) {
-          people[index] = next;
+  const applyRemotePeople = useCallback(
+    (records: RemoteLogin[], rolePerms?: Partial<Record<Role, string[]>>) => {
+      if (rolePerms) setRolePerms(rolePerms as Partial<Record<Role, Permission[]>>);
+      const current = dataRef.current;
+      const people = [...current.people];
+      const merged: Person[] = [];
+      let changed = false;
+      for (const remote of records) {
+        if (!remote?.id) continue;
+        const remoteDigits = phoneDigits(remote.phone ?? "").slice(-10);
+        const index = people.findIndex(
+          (person) =>
+            person.id.toLowerCase() === remote.id.toLowerCase() ||
+            (remoteDigits.length >= 10 && phoneDigits(person.phone).slice(-10) === remoteDigits),
+        );
+        const inherit = !Array.isArray(remote.perms);
+        const pick = (role: Role) =>
+          (inherit ? rolePerms?.[role] : remote.perms) as Permission[] | undefined;
+        if (index >= 0) {
+          const prev = people[index];
+          const role = remoteRole(remote.role, prev.role);
+          const next: Person = {
+            ...prev,
+            name: remote.name?.trim() || prev.name,
+            role,
+            phone: remote.phone?.trim() || prev.phone,
+            area: remote.area?.trim() || prev.area,
+            title: personTitle(role),
+            perms: pick(role),
+            permInherit: inherit,
+          };
+          if (JSON.stringify(next) !== JSON.stringify(prev)) {
+            people[index] = next;
+            changed = true;
+          }
+          merged.push(people[index]);
+        } else {
+          const role = remoteRole(remote.role, "sales");
+          const area = remote.area?.trim() || "Surat";
+          const person: Person = {
+            id: remote.id,
+            name: remote.name?.trim() || remote.id,
+            role,
+            phone: remote.phone?.trim() || "",
+            area,
+            title: personTitle(role),
+            pin: "",
+            route: role === "sales" ? freshRoute(area) : [],
+            perms: pick(role),
+            permInherit: inherit,
+          };
+          people.push(person);
           changed = true;
+          merged.push(person);
         }
-        merged.push(people[index]);
-      } else {
-        const role = remoteRole(remote.role, "sales");
-        const area = remote.area?.trim() || "Surat";
-        const person: Person = {
-          id: remote.id,
-          name: remote.name?.trim() || remote.id,
-          role,
-          phone: remote.phone?.trim() || "",
-          area,
-          title: personTitle(role),
-          pin: "",
-          route: role === "sales" ? freshRoute(area) : [],
-          perms,
-        };
-        people.push(person);
-        changed = true;
-        merged.push(person);
       }
-    }
-    if (changed) {
-      const nextData = { ...current, people };
-      dataRef.current = nextData;
-      setData(nextData);
-      persist(nextData);
-    }
-    return merged;
-  }, []);
+      if (changed) {
+        const nextData = { ...current, people };
+        dataRef.current = nextData;
+        setData(nextData);
+        persist(nextData);
+      }
+      return merged;
+    },
+    [],
+  );
 
   useEffect(() => {
     try {
@@ -324,14 +336,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
       setData(next);
       persist(next);
       setSessionId(readSession());
-      fetch("/api/logins")
-        .then((response) => (response.ok ? response.json() : null))
-        .then((payload: { people?: RemoteLogin[] } | null) => {
-          if (payload?.people?.length) applyRemotePeople(payload.people);
-        })
-        .catch(() => {
-          /* keep the local copy when the server is unreachable */
-        });
+      const sync = () =>
+        fetch("/api/logins")
+          .then((response) => (response.ok ? response.json() : null))
+          .then((payload: { people?: RemoteLogin[]; rolePerms?: Partial<Record<Role, string[]>> } | null) => {
+            if (payload?.people?.length) {
+              applyRemotePeople(payload.people, payload.rolePerms ?? {});
+            }
+          })
+          .catch(() => {
+            /* keep the local copy when the server is unreachable */
+          });
+      void sync();
+      const timer = window.setInterval(() => void sync(), 60000);
+      return () => window.clearInterval(timer);
     } finally {
       setReady(true);
     }
@@ -422,6 +440,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
     return {
       ready,
       people: data.people,
+      rolePerms,
       collections: data.collections,
       products: data.products,
       customers: data.customers,
@@ -457,9 +476,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
             body: JSON.stringify({ phone: lookup, pin: code }),
           });
           if (response.ok) {
-            const payload = (await response.json()) as { person?: RemoteLogin };
+            const payload = (await response.json()) as {
+              person?: RemoteLogin;
+              rolePerms?: Partial<Record<Role, string[]>>;
+            };
             if (payload.person) {
-              const [person] = applyRemotePeople([payload.person]);
+              const [person] = applyRemotePeople([payload.person], payload.rolePerms);
               if (person) {
                 setSessionId(person.id);
                 writeSession(person.id);
@@ -585,6 +607,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           title: role === "admin" ? "Admin" : role === "user" ? "Customer" : "Sales",
           route: role === "sales" ? freshRoute(input.area) : [],
           perms: input.perms,
+          permInherit: !input.perms?.length,
         };
         commit({ ...dataRef.current, people: [...dataRef.current.people, person] });
         return null;
@@ -613,9 +636,62 @@ export function Providers({ children }: { children: React.ReactNode }) {
           role: patch.role ?? target.role,
           pin: patch.pin?.trim() || target.pin,
           title: (patch.role ?? target.role) === "admin" ? "Admin" : (patch.role ?? target.role) === "user" ? "Customer" : target.role === "super" ? "Super admin" : "Sales",
-          perms: patch.perms ?? target.perms,
+          perms: patch.perms === null ? undefined : patch.perms ?? target.perms,
+          permInherit:
+            patch.perms === null ? true : Array.isArray(patch.perms) ? false : target.permInherit,
         };
         commit({ ...dataRef.current, people: people.map((item) => (item.id === id ? next : item)) });
+        return null;
+      },
+      deletePerson: (id) => {
+        const who = sessionRef.current;
+        if (!who || !can(who, "team")) return "Only a team manager can remove logins.";
+        const target = dataRef.current.people.find((item) => item.id === id);
+        if (!target) return "That person is not on the team.";
+        if (target.id === who.id) return "You cannot remove your own login.";
+        commit({
+          ...dataRef.current,
+          people: dataRef.current.people.filter((item) => item.id !== id),
+        });
+        void fetch("/api/logins", {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: target.id, phone: target.phone }),
+        }).catch(() => {
+          /* the website copy is already saved */
+        });
+        return null;
+      },
+      saveRolePerms: async (perms) => {
+        const who = sessionRef.current;
+        if (!who || !can(who, "team")) return "Only a team manager can set role permissions.";
+        try {
+          const response = await fetch("/api/logins", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rolePerms: perms }),
+          });
+          if (!response.ok) {
+            const body = (await response.json().catch(() => null)) as { error?: string } | null;
+            return body?.error ?? "Could not save role permissions.";
+          }
+        } catch {
+          return "Could not reach the server.";
+        }
+        try {
+          const response = await fetch("/api/logins", { cache: "no-store" });
+          if (response.ok) {
+            const payload = (await response.json()) as {
+              people?: RemoteLogin[];
+              rolePerms?: Partial<Record<Role, string[]>>;
+            };
+            if (payload?.people?.length) {
+              applyRemotePeople(payload.people, payload.rolePerms ?? {});
+            }
+          }
+        } catch {
+          /* permissions apply on the next sync */
+        }
         return null;
       },
       placeOrder: (input) => {

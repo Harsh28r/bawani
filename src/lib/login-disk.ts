@@ -4,11 +4,45 @@ import { phoneDigits, seedLogins, type LoginRecord, type LoginRole } from "./log
 import { houseDb } from "./mongo";
 
 type LoginDoc = LoginRecord & { _id: string };
+export type RolePerms = Partial<Record<LoginRole, string[]>>;
 
 const storePath = path.join(process.cwd(), "data", "logins.json");
 
 async function logins() {
   return (await houseDb()).collection<LoginDoc>("logins");
+}
+
+async function settings() {
+  return (await houseDb()).collection<{ _id: string; perms?: RolePerms }>("settings");
+}
+
+async function removedIds(): Promise<Set<string>> {
+  try {
+    const doc = await (await settings()).findOne({ _id: "removedLogins" });
+    const ids = (doc as { ids?: string[] } | null)?.ids;
+    return new Set(Array.isArray(ids) ? ids : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export async function getRolePerms(): Promise<RolePerms> {
+  try {
+    const doc = await (await settings()).findOne({ _id: "rolePerms" });
+    return doc?.perms ?? {};
+  } catch {
+    return {};
+  }
+}
+
+export async function saveRolePerms(perms: RolePerms) {
+  const clean: RolePerms = {};
+  for (const role of ["super", "admin", "sales", "user"] as const) {
+    const list = perms[role];
+    if (Array.isArray(list)) clean[role] = [...new Set(list.filter((item) => typeof item === "string"))];
+  }
+  await (await settings()).updateOne({ _id: "rolePerms" }, { $set: { perms: clean } }, { upsert: true });
+  return clean;
 }
 
 async function extras(): Promise<LoginRecord[]> {
@@ -40,26 +74,53 @@ function publicPerson(person: LoginRecord) {
 }
 
 export async function listLogins() {
+  const [rolePerms, removed] = await Promise.all([getRolePerms(), removedIds()]);
   const seen = new Set<string>();
   const people = [...(await extras()), ...seedLogins]
     .filter((person) => {
-      if (seen.has(person.id)) return false;
+      if (removed.has(person.id) || seen.has(person.id)) return false;
       seen.add(person.id);
       return true;
     })
-    .map(publicPerson);
-  return people;
+    .map((person) => publicPerson(person));
+  return { people, rolePerms };
 }
 
 export async function findLogin(phone: string, pin: string) {
   const digits = phoneDigits(phone).slice(-10);
   const code = pin.trim();
   if (digits.length < 10 || !/^\d{4}$/.test(code)) return null;
+  const [rolePerms, removed] = await Promise.all([getRolePerms(), removedIds()]);
   const person = [...(await extras()), ...seedLogins].find(
-    (item) => phoneDigits(item.phone ?? "").slice(-10) === digits || item.id === digits,
+    (item) =>
+      !removed.has(item.id) &&
+      (phoneDigits(item.phone ?? "").slice(-10) === digits || item.id === digits),
   );
   if (!person || person.pin !== code) return null;
-  return publicPerson(person);
+  return { person: publicPerson(person), rolePerms };
+}
+
+export async function deleteLogin(idOrPhone: string) {
+  const digits = phoneDigits(idOrPhone).slice(-10);
+  const key = idOrPhone.trim().toLowerCase();
+  const removed = await removedIds();
+  const all = [...(await extras()), ...seedLogins].filter((person) => !removed.has(person.id));
+  const target =
+    all.find((item) => item.id.toLowerCase() === key) ??
+    (digits.length >= 10
+      ? all.find((item) => phoneDigits(item.phone ?? "").slice(-10) === digits)
+      : undefined);
+  if (!target) return false;
+  if (seedLogins.some((seed) => seed.id === target.id)) {
+    await (await settings()).updateOne(
+      { _id: "removedLogins" },
+      { $addToSet: { ids: target.id } },
+      { upsert: true },
+    );
+    return true;
+  }
+  await (await logins()).deleteOne({ _id: target.id });
+  return true;
 }
 
 export async function saveLogin(input: {
@@ -69,7 +130,7 @@ export async function saveLogin(input: {
   phone: string;
   area?: string;
   pin?: string;
-  perms?: string[];
+  perms?: string[] | null;
 }) {
   const digits = phoneDigits(input.phone);
   if (digits.length < 10) throw new Error("Enter a 10-digit phone number.");
@@ -87,9 +148,18 @@ export async function saveLogin(input: {
       phone: input.phone.trim(),
       area: input.area?.trim() || existing.area,
       pin: pin || existing.pin,
-      perms: input.perms ?? existing.perms,
+      perms: input.perms === null ? undefined : input.perms ?? existing.perms,
     };
-    await collection.updateOne({ _id: existing.id }, { $set: { ...next, _id: existing.id } }, { upsert: true });
+    if (input.perms === null) {
+      const { perms: _dropped, ...rest } = next;
+      await collection.updateOne(
+        { _id: existing.id },
+        { $set: { ...rest, _id: existing.id }, $unset: { perms: "" } },
+        { upsert: true },
+      );
+    } else {
+      await collection.updateOne({ _id: existing.id }, { $set: { ...next, _id: existing.id } }, { upsert: true });
+    }
     return next;
   }
 
@@ -111,7 +181,7 @@ export async function saveLogin(input: {
     phone: input.phone.trim(),
     area: input.area?.trim() || "Surat",
     pin: nextPin,
-    perms: input.perms,
+    perms: input.perms ?? undefined,
   };
   await collection.insertOne({ ...person, _id: id });
   return person;

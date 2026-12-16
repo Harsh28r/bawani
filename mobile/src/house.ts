@@ -76,8 +76,14 @@ export async function checkLogin(phone: string, pin: string) {
     if (!response.ok) return null;
     const body = (await response.json()) as {
       person?: { id: string; name: string; role: "super" | "admin" | "sales" | "user"; area: string; phone?: string; perms?: Permission[] };
+      rolePerms?: Partial<Record<string, Permission[]>>;
     };
-    return body.person ?? null;
+    const person = body.person;
+    if (!person) return null;
+    if (person.perms === undefined && body.rolePerms?.[person.role]) {
+      return { ...person, perms: body.rolePerms[person.role] };
+    }
+    return person;
   } catch {
     return null;
   }

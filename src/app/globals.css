@@ -888,6 +888,35 @@ img { max-width: 100%; display: block; }
 .perm:disabled { opacity: 0.6; cursor: default; }
 .perm:disabled .perm-check { background: var(--gold-soft, #e8d9b8); border-color: var(--gold, #b58a2e); color: #6b4d12; }
 
+.perm-inherit-row {
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  padding: 10px 14px;
+  background: rgba(255,255,255,0.4);
+}
+.perm-inherit {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+.perm-inherit input { margin-top: 3px; accent-color: var(--maroon); width: 16px; height: 16px; }
+.perm-inherit strong { display: block; font-size: 13px; color: var(--ink); }
+.perm-inherit small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+.text-btn.danger { color: #8a2b3a; }
+.text-btn.danger:hover { color: #5f1d29; }
+.role-defaults-block { border-top: 1px solid var(--line); padding-top: 4px; }
+.role-defaults-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.role-defaults-row .role-badge { flex: 0 0 auto; margin-top: 2px; }
+.role-defaults-row .perm-chips { margin-top: 0; }
+.role-defaults-summary { display: flex; flex-direction: column; }
+
 @media (max-width: 980px) {
   .gate, .shell, .floor-grid, .charts, .room-body, .catalog, .product-grid, .piece-grid, .sheet-grid, .people, .form-grid {
     grid-template-columns: 1fr;

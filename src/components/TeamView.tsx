@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { can, inr, isToday, lineTotal, modeLabel, permLabel, PERMISSIONS, roleLabel } from "@/lib/format";
+import { can, inr, isToday, lineTotal, modeLabel, permLabel, PERMISSIONS, ROLE_PERMS, roleLabel } from "@/lib/format";
 import { useHouse } from "@/lib/store";
 import { useLivePings } from "@/lib/use-live";
 import type { Permission, Person, Role } from "@/lib/types";
@@ -49,7 +49,7 @@ function permsOf(person: Person): Permission[] {
 }
 
 export function TeamView() {
-  const { people, orders, session, addPerson, updatePerson } = useHouse();
+  const { people, orders, session, addPerson, updatePerson, deletePerson, saveRolePerms, rolePerms } = useHouse();
   const { pings } = useLivePings();
   const [name, setName] = useState("");
   const [loginId, setLoginId] = useState("");
@@ -61,9 +61,12 @@ export function TeamView() {
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState<{ name: string; phone: string; area: string; role: Role; pin: string; perms: Permission[] } | null>(null);
+  const [draft, setDraft] = useState<{ name: string; phone: string; area: string; role: Role; pin: string; perms: Permission[]; custom: boolean } | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [editNote, setEditNote] = useState<string | null>(null);
+  const [roleDraft, setRoleDraft] = useState<Partial<Record<Role, Permission[]>> | null>(null);
+  const [roleError, setRoleError] = useState<string | null>(null);
+  const [roleNote, setRoleNote] = useState<string | null>(null);
   const sales = people.filter((person) => person.role === "sales");
   const customers = people.filter((person) => person.role === "user");
   const desk = people.filter((person) => person.role === "super" || person.role === "admin");
@@ -78,20 +81,54 @@ export function TeamView() {
       role: person.role,
       pin: person.pin,
       perms: permsOf(person),
+      custom: !(person.permInherit ?? person.perms === undefined),
     });
     setEditError(null);
     setEditNote(null);
   }
 
+  function rolePermsFor(role: Role): Permission[] {
+    return rolePerms[role] ?? ROLE_PERMS[role] ?? [];
+  }
+
+  function startRoleDefaults() {
+    setRoleDraft({
+      sales: [...rolePermsFor("sales")],
+      admin: [...rolePermsFor("admin")],
+      user: [...rolePermsFor("user")],
+    });
+    setRoleError(null);
+    setRoleNote(null);
+  }
+
+  async function saveRoleDefaults() {
+    if (!roleDraft) return;
+    const message = await saveRolePerms(roleDraft);
+    if (message) {
+      setRoleError(message);
+      return;
+    }
+    setRoleNote("Saved. Every login using role defaults picks this up within a minute — no sign-out needed.");
+    setRoleDraft(null);
+  }
+
+  function removePerson(person: Person) {
+    if (person.id === "super" || person.id === session?.id) return;
+    if (!window.confirm(`Remove ${person.name}? They will not be able to sign in anymore.`)) return;
+    const message = deletePerson(person.id);
+    if (message) window.alert(message);
+  }
+
   async function saveEdit(person: Person) {
     if (!draft) return;
+    const isSuper = person.role === "super";
     const message = updatePerson(person.id, {
       name: draft.name,
       phone: draft.phone,
       area: draft.area,
       role: draft.role === "super" && person.role !== "super" ? person.role : draft.role,
       pin: draft.pin,
-      perms: person.role === "super" ? undefined : draft.perms,
+      perms: isSuper ? undefined : draft.custom ? draft.perms : null,
     });
     if (message) {
       setEditError(message);
@@ -107,13 +144,13 @@ export function TeamView() {
           role: draft.role,
           area: draft.area,
           pin: draft.pin || undefined,
-          perms: person.role === "super" ? undefined : draft.perms,
+          perms: isSuper ? undefined : draft.custom ? draft.perms : null,
         }),
       });
     } catch {
       /* the website copy is already saved */
     }
-    setEditNote("Saved. This login picks it up on the next sign-in.");
+    setEditNote("Saved — every device picks it up within a minute.");
     setEditing(null);
     setDraft(null);
   }
@@ -227,7 +264,10 @@ export function TeamView() {
               <div className="person-actions">
                 <Link href={`/team/${person.id}`}>Book</Link>
                 <button type="button" className="text-btn" onClick={() => (editing === person.id ? setEditing(null) : startEdit(person))}>
-                  {editing === person.id ? "Close" : "Permissions"}
+                  {editing === person.id ? "Close" : "Edit"}
+                </button>
+                <button type="button" className="text-btn danger" onClick={() => removePerson(person)}>
+                  Remove
                 </button>
               </div>
             ) : null,
@@ -244,7 +284,10 @@ export function TeamView() {
               <div className="person-actions">
                 <Link href={`/team/${person.id}`}>Book</Link>
                 <button type="button" className="text-btn" onClick={() => (editing === person.id ? setEditing(null) : startEdit(person))}>
-                  {editing === person.id ? "Close" : "Permissions"}
+                  {editing === person.id ? "Close" : "Edit"}
+                </button>
+                <button type="button" className="text-btn danger" onClick={() => removePerson(person)}>
+                  Remove
                 </button>
               </div>
             ) : null,
@@ -260,13 +303,68 @@ export function TeamView() {
               <div className="person-actions">
                 <Link href={`/team/${person.id}`}>Book</Link>
                 <button type="button" className="text-btn" onClick={() => (editing === person.id ? setEditing(null) : startEdit(person))}>
-                  {editing === person.id ? "Close" : "Permissions"}
+                  {editing === person.id ? "Close" : "Edit"}
+                </button>
+                <button type="button" className="text-btn danger" onClick={() => removePerson(person)}>
+                  Remove
                 </button>
               </div>
             ) : null,
           ),
         )}
       </div>
+      {canTeam ? (
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Role defaults</h2>
+            <p>
+              Permissions every login gets automatically when its role is picked — new logins and anyone not using custom permissions.
+              Super admin always has everything.
+            </p>
+          </div>
+          {roleDraft ? (
+            <>
+              {(["sales", "admin", "user"] as Role[]).map((role) => (
+                <div key={role} className="role-defaults-block">
+                  <p className="eyebrow" style={{ margin: "10px 0 8px" }}>
+                    {roleLabel(role)} <span className="count">{roleDraft[role]?.length ?? 0} of {PERMISSIONS.length}</span>
+                  </p>
+                  <PermGrid
+                    value={roleDraft[role] ?? []}
+                    onChange={(next) => setRoleDraft({ ...roleDraft, [role]: next })}
+                  />
+                </div>
+              ))}
+              {roleError ? <p className="notice">{roleError}</p> : null}
+              <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
+                <button className="btn primary" type="button" onClick={() => void saveRoleDefaults()}>
+                  Save role defaults
+                </button>
+                <button className="btn quiet" type="button" onClick={() => setRoleDraft(null)}>
+                  Cancel
+                </button>
+              </div>
+            </>
+          ) : (
+            <div className="role-defaults-summary">
+              {(["sales", "admin", "user"] as Role[]).map((role) => (
+                <div key={role} className="role-defaults-row">
+                  <span className={`role-badge ${role}`}>{roleLabel(role)}</span>
+                  <span className="perm-chips">
+                    {rolePermsFor(role).map((perm) => (
+                      <span key={perm} className="perm-chip">{permLabel(perm)}</span>
+                    ))}
+                  </span>
+                </div>
+              ))}
+              <button className="btn quiet" type="button" onClick={startRoleDefaults} style={{ marginTop: 10 }}>
+                Edit role defaults
+              </button>
+              {roleNote ? <p className="gate-hint">{roleNote}</p> : null}
+            </div>
+          )}
+        </section>
+      ) : null}
       {editing && draft ? (
         <section className="panel">
           <div className="panel-head">
@@ -315,12 +413,39 @@ export function TeamView() {
               />
             </label>
           </div>
-          <p className="eyebrow" style={{ margin: "14px 0 8px" }}>Permissions</p>
-          <PermGrid
-            value={draft.perms}
-            onChange={(next) => setDraft({ ...draft, perms: next })}
-            lockedSuper={people.find((item) => item.id === editing)?.role === "super"}
-          />
+          <div className="perm-inherit-row">
+            <label className="perm-inherit">
+              <input
+                type="checkbox"
+                checked={draft.custom}
+                onChange={(event) => setDraft({ ...draft, custom: event.target.checked })}
+              />
+              <span>
+                <strong>Custom permissions for this login</strong>
+                <small>
+                  {draft.custom
+                    ? "This login uses the ticks below, not the role defaults."
+                    : `Off — follows the ${roleLabel(draft.role)} defaults. Untick role defaults above to change them for everyone.`}
+                </small>
+              </span>
+            </label>
+          </div>
+          {draft.custom || people.find((item) => item.id === editing)?.role === "super" ? (
+            <>
+              <p className="eyebrow" style={{ margin: "14px 0 8px" }}>Permissions</p>
+              <PermGrid
+                value={draft.perms}
+                onChange={(next) => setDraft({ ...draft, perms: next })}
+                lockedSuper={people.find((item) => item.id === editing)?.role === "super"}
+              />
+            </>
+          ) : (
+            <div className="perm-chips" style={{ marginTop: 10 }}>
+              {draft.perms.map((perm) => (
+                <span key={perm} className="perm-chip">{permLabel(perm)}</span>
+              ))}
+            </div>
+          )}
           {editError ? <p className="notice">{editError}</p> : null}
           {editNote ? <p className="gate-hint">{editNote}</p> : null}
           <div style={{ display: "flex", gap: 10, marginTop: 14 }}>

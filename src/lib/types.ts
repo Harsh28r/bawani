@@ -41,6 +41,8 @@ export interface Person {
   pin: string;
   route: RouteStop[];
   perms?: Permission[];
+  /** True when this login inherits the role defaults instead of custom perms. */
+  permInherit?: boolean;
 }
 
 export interface Collection {
