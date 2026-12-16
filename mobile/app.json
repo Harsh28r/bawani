@@ -37,9 +37,12 @@
         {
           "photosPermission": "Sutra saves cloth photos onto this phone.",
           "savePhotosPermission": "Sutra saves cloth photos onto this phone.",
-          "granularPermissions": ["photo"]
+          "granularPermissions": [
+            "photo"
+          ]
         }
-      ]
+      ],
+      "expo-audio"
     ]
   }
 }

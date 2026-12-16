@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { readCategories } from "@/lib/category-disk";
 import { readCatalog, saveCatalogPhoto } from "@/lib/catalog-disk";
 import { houseKeyOk } from "@/lib/house-key";
+import { readFieldOrders } from "@/lib/order-disk";
 import { readSections } from "@/lib/section-disk";
 
 export const dynamic = "force-dynamic";
@@ -27,10 +28,23 @@ export async function GET(request: Request) {
   const denied = locked(request);
   if (denied) return denied;
   try {
-    return NextResponse.json(
-      { pieces: await readCatalog(), categories: await readCategories(), sections: await readSections() },
-      { headers },
-    );
+    const [pieces, categories, sections, orders] = await Promise.all([
+      readCatalog(),
+      readCategories(),
+      readSections(),
+      readFieldOrders(),
+    ]);
+    const used = new Map<string, number>();
+    for (const order of orders) {
+      for (const line of order.lines ?? []) {
+        used.set(line.id, (used.get(line.id) ?? 0) + (Number(line.qty) || 0));
+      }
+    }
+    const stock = pieces.map((piece) => ({
+      ...piece,
+      stock: Math.max(0, piece.stock - (used.get(piece.id) ?? 0)),
+    }));
+    return NextResponse.json({ pieces: stock, categories, sections }, { headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not read the catalog.";
     return NextResponse.json({ error: message }, { status: 503, headers });

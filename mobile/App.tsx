@@ -1,4 +1,5 @@
 import { Ionicons } from "@expo/vector-icons";
+import { useAudioPlayer } from "expo-audio";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
 import * as Location from "expo-location";
@@ -20,9 +21,11 @@ import {
   Text,
   TextInput,
   useWindowDimensions,
+  Vibration,
   View,
 } from "react-native";
 import appLogo from "./assets/logo.jpg";
+import orderBeep from "./assets/order-beep.wav";
 import { Kind, collections, inr, pieces, sales, shops } from "./src/catalog";
 import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, fetchAppRelease, isNewerVersion, APP_VERSION, houseHeaders, type HouseCategory, type HouseSection, type Permission } from "./src/house";
 import { saveClothPhotos, shareOnWhatsApp } from "./src/cloth-files";
@@ -1981,6 +1984,7 @@ function DeskHouse({
   const [pings, setPings] = useState<DeskOrder[]>([]);
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   const seenOrders = useRef<Set<string> | null>(null);
+  const pingSound = useAudioPlayer(orderBeep);
   const cardWidth = (width - 18 * 2 - 10) / 2;
 
   useEffect(() => {
@@ -1995,7 +1999,9 @@ function DeskHouse({
     setPings((current) =>
       [...fresh].reverse().concat(current).filter((order, index, all) => all.findIndex((item) => item.id === order.id) === index).slice(0, 5),
     );
-  }, [orders]);
+    void pingSound.seekTo(0).then(() => pingSound.play());
+    Vibration.vibrate(250);
+  }, [orders, pingSound]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
