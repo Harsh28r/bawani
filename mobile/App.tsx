@@ -798,16 +798,16 @@ export default function App() {
 
   if (!person) {
     return (
-      <View style={styles.sign}>
-        <StatusBar style="dark" />
+      <LinearGradient colors={["#2a0c18", "#7a1f3f", "#c47a3a"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.sign}>
+        <StatusBar style="light" />
         <View style={[styles.signBlob, styles.signBlobA]} pointerEvents="none" />
         <View style={[styles.signBlob, styles.signBlobB]} pointerEvents="none" />
         <View style={[styles.signBlob, styles.signBlobC]} pointerEvents="none" />
         <ScrollView contentContainerStyle={styles.signScroll} keyboardShouldPersistTaps="handled">
-          <Image source={appLogo} style={styles.signLogo} />
-          <Text style={styles.signKicker}>Shree Bhavani Sari</Text>
-          <Text style={styles.signHero}>Bhavani</Text>
-          <Text style={styles.signCopy}>Enter the mobile number registered with us, then your 4-digit PIN. Sales and customers open the shop. The desk team opens the floor.</Text>
+          <Image source={appLogo} style={[styles.signLogo, { borderColor: "#f0c869" }]} />
+          <Text style={[styles.signKicker, { color: "#f0c869" }]}>Shree Bhavani Sari</Text>
+          <Text style={[styles.signHero, { color: "#fff" }]}>Bhavani</Text>
+          <Text style={[styles.signCopy, { color: "rgba(255,255,255,0.84)" }]}>Enter the mobile number registered with us, then your 4-digit PIN. Sales and customers open the shop. The desk team opens the floor.</Text>
           <View style={styles.signCard}>
             <Text style={styles.signLabel}>Mobile number</Text>
             <View style={styles.signField}>
@@ -842,14 +842,14 @@ export default function App() {
               <Ionicons name="arrow-forward" size={18} color="#fff" />
             </Pressable>
           </View>
-          <Text style={styles.signHint}>Demo lines — desk, sales, customer</Text>
+          <Text style={[styles.signHint, { color: "#f0c869" }]}>Demo lines — desk, sales, customer</Text>
           <View style={styles.signChips}>
-            <Text style={styles.signChip}>98250 10001 · 0001</Text>
-            <Text style={styles.signChip}>98250 11011 · 1011</Text>
-            <Text style={styles.signChip}>98765 00001 · 0001</Text>
+            <Text style={[styles.signChip, styles.signChipLight]}>98250 10001 · 0001</Text>
+            <Text style={[styles.signChip, styles.signChipLight]}>98250 11011 · 1011</Text>
+            <Text style={[styles.signChip, styles.signChipLight]}>98765 00001 · 0001</Text>
           </View>
         </ScrollView>
-      </View>
+      </LinearGradient>
     );
   }
 
@@ -1477,7 +1477,7 @@ export default function App() {
     );
   }
 
-  const deal = Math.floor((width - 40) / 2.45);
+  const deal = Math.floor((width - 32) / 2.15);
   const sareeCover = shelf.find((item) => item.kind === "saree") ?? null;
   const dressCover = shelf.find((item) => item.kind === "dress") ?? null;
 
@@ -1498,11 +1498,9 @@ export default function App() {
         {layout === 0 ? (
           <>
             <Pressable style={styles.banner} onPress={() => showSection(section)}>
-              <Image
-                source={shots[0].source}
-                resizeMode={shots[0].id.startsWith("u") ? "contain" : "cover"}
-                style={StyleSheet.absoluteFill}
-              />
+              <View style={[StyleSheet.absoluteFill, styles.photoWell]}>
+                <Image source={shots[0].source} resizeMode="contain" style={styles.photoFit} />
+              </View>
               <View style={styles.bannerScrim} />
               <View style={styles.bannerGlow} />
               <View style={styles.bannerCopy}>
@@ -1531,13 +1529,17 @@ export default function App() {
         ) : layout === 2 && shots.length >= 3 ? (
           <View style={styles.mosaic}>
             <Pressable style={styles.mosaicBig} onPress={() => openShot(shots[0])}>
-              <Image source={shots[0].source} resizeMode="cover" style={StyleSheet.absoluteFill} />
+              <View style={[StyleSheet.absoluteFill, styles.photoWell]}>
+                <Image source={shots[0].source} resizeMode="contain" style={styles.photoFit} />
+              </View>
               <Text style={styles.mosaicLabel}>{shots[0].collectionName}</Text>
             </Pressable>
             <View style={styles.mosaicSide}>
               {shots.slice(1, 3).map((shot) => (
                 <Pressable key={shot.id} style={styles.mosaicSmall} onPress={() => openShot(shot)}>
-                  <Image source={shot.source} resizeMode="cover" style={StyleSheet.absoluteFill} />
+                  <View style={[StyleSheet.absoluteFill, styles.photoWell]}>
+                    <Image source={shot.source} resizeMode="contain" style={styles.photoFit} />
+                  </View>
                   <Text style={styles.mosaicLabel}>{shot.name}</Text>
                 </Pressable>
               ))}
@@ -1546,8 +1548,10 @@ export default function App() {
         ) : (
           <View style={styles.quad}>
             {shots.slice(0, 4).map((shot) => (
-              <Pressable key={shot.id} style={[styles.quadTile, { width: tileW, height: tileW }]} onPress={() => openShot(shot)}>
-                <Image source={shot.source} resizeMode="cover" style={StyleSheet.absoluteFill} />
+              <Pressable key={shot.id} style={[styles.quadTile, { width: tileW, height: Math.round(tileW * 1.5) }]} onPress={() => openShot(shot)}>
+                <View style={[StyleSheet.absoluteFill, styles.photoWell, { bottom: 36 }]}>
+                  <Image source={shot.source} resizeMode="contain" style={styles.photoFit} />
+                </View>
                 <View style={styles.quadChip}>
                   <Text style={styles.quadLabel} numberOfLines={1}>
                     {shot.name}
@@ -1574,7 +1578,7 @@ export default function App() {
 
   return (
     <View style={styles.store}>
-      <StatusBar style="dark" />
+      <StatusBar style="light" />
       <FlatList
         key="gallery"
         data={gridData}
@@ -1597,20 +1601,20 @@ export default function App() {
         }
         ListHeaderComponent={
           <View>
-            <View style={styles.navyBar}>
+            <LinearGradient colors={["#3a1020", "#7a1f3f", "#9a3d4a"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.jewelHead}>
               <View style={styles.brandLockup}>
-                <Image source={appLogo} style={styles.brandLogo} />
+                <Image source={appLogo} style={[styles.brandLogo, { borderColor: "#f0c869" }]} />
                 <View>
-                  <Text style={styles.shopMark}>Bhavani</Text>
-                  <Text style={styles.brandSub}>Shree Bhavani Sari</Text>
+                  <Text style={styles.jewelMark}>Bhavani</Text>
+                  <Text style={styles.jewelSub}>Shree Bhavani Sari</Text>
                 </View>
               </View>
               <View style={styles.navyIcons}>
-                <Pressable onPress={() => setPage("wishlist")} hitSlop={8} style={styles.iconBtn}>
-                  <Ionicons name={wishCount > 0 ? "heart" : "heart-outline"} size={20} color="#7a1f3f" />
+                <Pressable onPress={() => setPage("wishlist")} hitSlop={8} style={styles.jewelIcon}>
+                  <Ionicons name={wishCount > 0 ? "heart" : "heart-outline"} size={20} color="#fff" />
                 </Pressable>
-                <Pressable onPress={openCart} hitSlop={8} style={styles.iconBtn}>
-                  <Ionicons name="bag-handle-outline" size={20} color="#7a1f3f" />
+                <Pressable onPress={openCart} hitSlop={8} style={styles.jewelIcon}>
+                  <Ionicons name="bag-handle-outline" size={20} color="#fff" />
                   {count > 0 ? (
                     <View style={styles.badge}>
                       <Text style={styles.badgeText}>{count}</Text>
@@ -1618,7 +1622,7 @@ export default function App() {
                   ) : null}
                 </Pressable>
               </View>
-            </View>
+            </LinearGradient>
             <View style={styles.searchWrap}>
               <View style={styles.searchBox}>
                 <Ionicons name="search" size={16} color="#7a1f3f" />
@@ -1647,7 +1651,7 @@ export default function App() {
                     <Pressable key={entry.kind} style={styles.kindCard} onPress={() => openKind(entry.kind)}>
                       <View style={[styles.kindPhoto, { backgroundColor: entry.tint }]}>
                         {entry.cover ? (
-                          <Image source={entry.cover.source} resizeMode="cover" style={StyleSheet.absoluteFill} />
+                          <Image source={entry.cover.source} resizeMode="contain" style={styles.photoFit} />
                         ) : null}
                         <View style={styles.kindShade} />
                         <Text style={styles.kindLabel}>{entry.label}</Text>
@@ -1672,7 +1676,7 @@ export default function App() {
                     >
                       {album.cover ? (
                         <View style={[styles.album, { borderColor: ring }]}>
-                          <Image source={album.cover.source} resizeMode="cover" style={styles.albumPhoto} />
+                          <Image source={album.cover.source} resizeMode="contain" style={styles.albumPhoto} />
                         </View>
                       ) : (
                         <View style={[styles.album, { backgroundColor: album.ground, borderColor: ring }]} />
@@ -1752,7 +1756,7 @@ export default function App() {
           )
         }
       />
-      <View style={styles.shopBar}>
+      <View style={styles.jewelTabs}>
         <Pressable
           style={styles.shopTab}
           onPress={() => {
@@ -1762,8 +1766,8 @@ export default function App() {
             setQuery("");
           }}
         >
-          <Ionicons name={onHome && !needle ? "home" : "home-outline"} size={22} color={onHome && !needle ? "#7a1f3f" : "#8d736c"} />
-          <Text style={[styles.shopTabText, onHome && !needle && styles.tabOn]}>Home</Text>
+          <Ionicons name={onHome && !needle ? "home" : "home-outline"} size={22} color={onHome && !needle ? "#f0c869" : "rgba(255,255,255,0.62)"} />
+          <Text style={[styles.jewelTabText, onHome && !needle && styles.jewelTabOn]}>Home</Text>
         </Pressable>
         <Pressable
           style={styles.shopTab}
@@ -1774,19 +1778,19 @@ export default function App() {
             setQuery("");
           }}
         >
-          <Ionicons name={!onHome && !needle ? "grid" : "grid-outline"} size={20} color={!onHome && !needle ? "#7a1f3f" : "#8d736c"} />
-          <Text style={[styles.shopTabText, !onHome && !needle && styles.tabOn]}>Collection</Text>
+          <Ionicons name={!onHome && !needle ? "grid" : "grid-outline"} size={20} color={!onHome && !needle ? "#f0c869" : "rgba(255,255,255,0.62)"} />
+          <Text style={[styles.jewelTabText, !onHome && !needle && styles.jewelTabOn]}>Collection</Text>
         </Pressable>
         <Pressable style={styles.shopTab} onPress={openCart}>
           <View>
-            <Ionicons name={count > 0 ? "bag-handle" : "bag-handle-outline"} size={22} color={count > 0 ? "#7a1f3f" : "#8d736c"} />
+            <Ionicons name={count > 0 ? "bag-handle" : "bag-handle-outline"} size={22} color={count > 0 ? "#f0c869" : "rgba(255,255,255,0.62)"} />
             {count > 0 ? (
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{count}</Text>
               </View>
             ) : null}
           </View>
-          <Text style={[styles.shopTabText, count > 0 && styles.tabOn]}>Bag</Text>
+          <Text style={[styles.jewelTabText, count > 0 && styles.jewelTabOn]}>Bag</Text>
         </Pressable>
         <Pressable
           style={styles.shopTab}
@@ -1797,12 +1801,12 @@ export default function App() {
             setQuery("");
           }}
         >
-          <Ionicons name={bandFilter === "trending" ? "flame" : "flame-outline"} size={22} color={bandFilter === "trending" ? "#b98d2f" : "#8d736c"} />
-          <Text style={[styles.shopTabText, bandFilter === "trending" && { color: "#b98d2f" }]}>Trending</Text>
+          <Ionicons name={bandFilter === "trending" ? "flame" : "flame-outline"} size={22} color={bandFilter === "trending" ? "#f0c869" : "rgba(255,255,255,0.62)"} />
+          <Text style={[styles.jewelTabText, bandFilter === "trending" && styles.jewelTabOn]}>Trending</Text>
         </Pressable>
         <Pressable style={styles.shopTab} onPress={() => setPage("profile")}>
-          <Ionicons name="person-outline" size={22} color="#8d736c" />
-          <Text style={styles.shopTabText}>Account</Text>
+          <Ionicons name="person-outline" size={22} color="rgba(255,255,255,0.62)" />
+          <Text style={styles.jewelTabText}>Account</Text>
         </Pressable>
       </View>
     </View>
@@ -2210,46 +2214,59 @@ function DeskHouse({
       </View>
     );
   } else if (tab === "floor") {
+    const opsAll: { id: DeskTab; label: string; copy: string; icon: keyof typeof Ionicons.glyphMap; wash: string; ink: string }[] = [
+      { id: "showroom", label: "Showroom", copy: `${library.length} pieces`, icon: "storefront", wash: "#fde8ef", ink: "#7a1f3f" },
+      { id: "collections", label: "Collections", copy: `${categories.length} categories`, icon: "albums", wash: "#fff4df", ink: "#9a6b12" },
+      { id: "orders", label: "Orders", copy: orders.length === 0 ? "Waiting" : `${orders.length} in the book`, icon: "receipt", wash: "#e7f6ee", ink: "#1f7a4d" },
+      { id: "places", label: "Places", copy: "Where orders were written", icon: "location", wash: "#fff0e4", ink: "#b5651d" },
+      { id: "team", label: "Team", copy: `${sales.length} on the road`, icon: "people", wash: "#f3e9ff", ink: "#5b4a8a" },
+      { id: "profile", label: "Home bands", copy: "What sales see first", icon: "color-palette", wash: "#e7f1ff", ink: "#2f5f8a" },
+    ];
+    const ops = opsAll.filter((item) => {
+      if (item.id === "orders") return canRep(me, "orders");
+      if (item.id === "places") return canRep(me, "places");
+      if (item.id === "team") return canRep(me, "team");
+      if (item.id === "profile") return canRep(me, "sections");
+      return true;
+    });
     body = (
-      <View style={{ gap: 12 }}>
-        <Text style={styles.orderLede}>
-          {inr(todayBooked)} written today across {today.length} {today.length === 1 ? "order" : "orders"}. {inr(booked)} in the book.
-        </Text>
+      <View style={{ gap: 14 }}>
+        <LinearGradient colors={["#3a1020", "#7a1f3f", "#c45c74"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.opsHero}>
+          <Text style={styles.opsKicker}>{role === "super" ? "Run the house" : "Desk"}</Text>
+          <Text style={styles.opsMoney}>{inr(todayBooked)}</Text>
+          <Text style={styles.opsSub}>
+            {today.length} {today.length === 1 ? "order" : "orders"} today · {inr(booked)} in the book
+          </Text>
+        </LinearGradient>
         {reached === false ? (
           <Text style={styles.formError}>This phone cannot reach the computer. Stay on the same Wi-Fi, with the website running.</Text>
         ) : null}
         <View style={styles.statRow}>
           {(
             [
-              ["collections", library.length, "Cloth"],
-              ["collections", categories.length, "Categories"],
-              ["orders", orders.length, "Orders"],
+              ["collections" as DeskTab, library.length, "Cloth", "#fde8ef", "#7a1f3f"],
+              ["collections" as DeskTab, categories.length, "Categories", "#fff4df", "#9a6b12"],
+              ["orders" as DeskTab, orders.length, "Orders", "#e7f6ee", "#1f7a4d"],
             ] as const
-          ).map(([id, value, label], index) => (
-            <Pressable key={label} style={[styles.stat, { backgroundColor: ["#fdf3e3", "#f3e9f5", "#e9f2ec"][index % 3] }]} onPress={() => go(id)}>
-              <Text style={styles.statNum}>{value}</Text>
+          ).map(([id, value, label, wash, ink]) => (
+            <Pressable key={label} style={[styles.stat, { backgroundColor: wash, borderColor: wash }]} onPress={() => go(id)}>
+              <Text style={[styles.statNum, { color: ink }]}>{value}</Text>
               <Text style={styles.statLabel}>{label}</Text>
             </Pressable>
           ))}
         </View>
-        {(
-          [
-            ["showroom", "Showroom", `${library.length} cloth pieces sales can open`],
-            ["collections", "Collections", `${categories.length} categories, same as the website`],
-            ["orders", "Orders", orders.length === 0 ? "None from a sales phone yet" : `${orders.length} in the book`],
-            ["places", "Places", "Where each order was written"],
-            ["team", "Team", `${sales.length} on the road`],
-            ["profile", "Account", "Phone, home bands, sign out"],
-          ] as const
-        ).map(([id, label, copy]) => (
-          <Pressable key={id} style={styles.deskLink} onPress={() => go(id)}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.menuText}>{label}</Text>
-              <Text style={styles.muted}>{copy}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
-          </Pressable>
-        ))}
+        <Text style={styles.opsSection}>Operate</Text>
+        <View style={styles.opsGrid}>
+          {ops.map((item) => (
+            <Pressable key={item.id} style={[styles.opsTile, { backgroundColor: item.wash }]} onPress={() => go(item.id)}>
+              <View style={[styles.opsIcon, { backgroundColor: item.ink }]}>
+                <Ionicons name={item.icon} size={18} color="#fff" />
+              </View>
+              <Text style={[styles.opsLabel, { color: item.ink }]}>{item.label}</Text>
+              <Text style={styles.opsCopy}>{item.copy}</Text>
+            </Pressable>
+          ))}
+        </View>
         <View style={styles.signCard}>
           <Text style={styles.signLabel}>Home sections</Text>
           {sections.map((section) => {
@@ -2632,8 +2649,8 @@ function DeskHouse({
 
   return (
     <View style={styles.store}>
-      <StatusBar style="dark" />
-      <View style={styles.navyBar}>
+      <StatusBar style="light" />
+      <LinearGradient colors={["#3a1020", "#7a1f3f", "#9a3d4a"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.jewelHead}>
         <View style={{ flex: 1 }}>
           {drilled ? (
             <Pressable
@@ -2644,22 +2661,22 @@ function DeskHouse({
               }}
               style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
             >
-              <Ionicons name="chevron-back" size={22} color="#7a1f3f" />
-              <Text style={styles.wishTitle} numberOfLines={1}>
+              <Ionicons name="chevron-back" size={22} color="#fff" />
+              <Text style={styles.jewelTitle} numberOfLines={1}>
                 {title}
               </Text>
             </Pressable>
           ) : (
             <>
-              <Text style={styles.signKicker}>{role === "super" ? "Super admin" : "Admin"}</Text>
-              <Text style={styles.wishTitle}>{title}</Text>
+              <Text style={styles.jewelKicker}>{role === "super" ? "Super admin" : "Admin"}</Text>
+              <Text style={styles.jewelTitle}>{title}</Text>
             </>
           )}
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
           {canRep(me, "orders") ? (
-          <Pressable style={styles.iconBtn} onPress={() => go("orders")} hitSlop={8}>
-            <Ionicons name={pings.length > 0 ? "notifications" : "notifications-outline"} size={18} color="#7a1f3f" />
+          <Pressable style={styles.jewelIcon} onPress={() => go("orders")} hitSlop={8}>
+            <Ionicons name={pings.length > 0 ? "notifications" : "notifications-outline"} size={18} color="#fff" />
             {pings.length > 0 ? (
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{pings.length}</Text>
@@ -2668,10 +2685,10 @@ function DeskHouse({
           </Pressable>
           ) : null}
           <Pressable onPress={onOut} hitSlop={8}>
-            <Text style={styles.wishCount}>Out</Text>
+            <Text style={styles.jewelOut}>Out</Text>
           </Pressable>
         </View>
-      </View>
+      </LinearGradient>
       <ScrollView style={styles.fill} contentContainerStyle={styles.deskPad}>
         {pings.length > 0 && canRep(me, "orders") ? (
           <View style={{ gap: 8, marginBottom: 12 }}>
@@ -2728,13 +2745,13 @@ function DeskHouse({
         ) : null}
         {body}
       </ScrollView>
-      <View style={styles.shopBar}>
+      <View style={styles.jewelTabs}>
         {deskTabs.map((item) => {
           const on = tab === item.id && !drilled;
           return (
-            <Pressable key={item.id} style={styles.shopTab} onPress={() => go(item.id)}>
-              <Ionicons name={on ? item.icon.replace("-outline", "") as keyof typeof Ionicons.glyphMap : item.icon} size={20} color={on ? item.color : "#8d736c"} />
-              <Text style={[styles.deskTabText, on && { color: item.color }]} numberOfLines={1}>
+            <Pressable key={item.id} style={[styles.shopTab, on && styles.jewelTabLive]} onPress={() => go(item.id)}>
+              <Ionicons name={on ? item.icon.replace("-outline", "") as keyof typeof Ionicons.glyphMap : item.icon} size={20} color={on ? "#f0c869" : "rgba(255,255,255,0.62)"} />
+              <Text style={[styles.jewelTabText, on && styles.jewelTabOn]} numberOfLines={1}>
                 {item.label}
               </Text>
             </Pressable>
@@ -2753,15 +2770,16 @@ function DeskBars({ orders }: { orders: { salesName: string; total: number }[] }
   }
   const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]);
   const peak = Math.max(...rows.map((row) => row[1]), 1);
+  const paints = ["#7a1f3f", "#b98d2f", "#1f7a4d", "#5b4a8a", "#2f5f8a", "#b5651d"];
   if (rows.length === 0) return null;
   return (
     <View style={styles.chartCard}>
       <Text style={styles.kicker}>Booked by person</Text>
-      {rows.map(([name, total]) => (
+      {rows.map(([name, total], index) => (
         <View key={name} style={styles.chartRow}>
           <Text style={styles.chartName}>{name}</Text>
           <View style={styles.chartTrack}>
-            <View style={[styles.chartFill, { width: `${Math.max(8, (total / peak) * 100)}%` }]} />
+            <View style={[styles.chartFill, { width: `${Math.max(8, (total / peak) * 100)}%`, backgroundColor: paints[index % paints.length] }]} />
           </View>
           <Text style={styles.chartValue}>{inr(total)}</Text>
         </View>
@@ -2970,7 +2988,7 @@ function ShimmerFill({ width }: { width: number }) {
 }
 
 function SkeletonCard({ tile }: { tile: number }) {
-  const photoHeight = Math.round(tile * 1.34);
+  const photoHeight = Math.round(tile * 1.62);
   return (
     <View style={[styles.dealCard, { width: tile }]}>
       <View style={[styles.tile, { height: photoHeight }]}>
@@ -3029,7 +3047,7 @@ function ClothCard({
   onLess: () => void;
 }) {
   const off = item.mrp > item.price ? Math.round((1 - item.price / item.mrp) * 100) : 0;
-  const photoHeight = Math.round(tile * 1.34);
+  const photoHeight = Math.round(tile * 1.62);
   const [loaded, setLoaded] = useState(false);
   return (
     <View style={[styles.dealCard, { width: tile }]}>
@@ -3039,19 +3057,18 @@ function ClothCard({
             <ShimmerFill width={tile} />
           </View>
         ) : null}
-        <Pressable onPress={onOpen} style={StyleSheet.absoluteFill}>
+        <Pressable onPress={onOpen} style={styles.photoWell}>
           <Image
             source={item.source}
             resizeMode="contain"
-            style={[StyleSheet.absoluteFill, { opacity: loaded ? 1 : 0 }]}
+            style={[styles.photoFit, { opacity: loaded ? 1 : 0 }]}
             onLoadStart={() => setLoaded(false)}
             onLoad={() => setLoaded(true)}
           />
         </Pressable>
-        <View style={styles.tileFade} pointerEvents="none" />
         {off > 0 ? (
           <View style={styles.offBadge}>
-            <Text style={styles.offBadgeText}>{off}% OFF</Text>
+            <Text style={styles.offBadgeText}>{off}% off</Text>
           </View>
         ) : null}
         <Pressable style={[styles.tileHeart, saved && styles.tileHeartOn]} onPress={onWish}>
@@ -3081,6 +3098,7 @@ function ClothCard({
           <Text style={styles.cardPrices} numberOfLines={1}>
             <Text style={styles.salePrice}>{inr(item.price)}</Text>
             {off > 0 ? <Text style={styles.mrpPrice}> {inr(item.mrp)}</Text> : null}
+            {off > 0 ? <Text style={styles.offGreen}> {off}% off</Text> : null}
           </Text>
         </Pressable>
       </View>
@@ -3117,7 +3135,7 @@ function Field({
 }
 
 const styles = StyleSheet.create({
-  sign: { flex: 1, backgroundColor: "#f6f1eb" },
+  sign: { flex: 1 },
   bootRoot: { flex: 1, alignItems: "center", justifyContent: "center", overflow: "hidden" },
   bootBlob: { position: "absolute", width: 240, height: 240, borderRadius: 120, opacity: 0.14 },
   bootLogo: { width: 120, height: 120, borderRadius: 34, borderWidth: 3, borderColor: "rgba(255,255,255,0.9)", backgroundColor: "#fff" },
@@ -3165,6 +3183,7 @@ const styles = StyleSheet.create({
   signHint: { color: "#8d736c", marginTop: 22, marginBottom: 10, letterSpacing: 0.4 },
   signChips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   signChip: { backgroundColor: "#fff", color: "#5c463f", borderRadius: 999, overflow: "hidden", paddingHorizontal: 12, paddingVertical: 8, fontSize: 13 },
+  signChipLight: { backgroundColor: "rgba(255,255,255,0.14)", color: "#fff" },
   signList: { paddingBottom: 40 },
   signRow: {
     marginHorizontal: 16,
@@ -3249,6 +3268,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
+  opsHero: { borderRadius: 24, padding: 18, gap: 2, overflow: "hidden" },
+  opsKicker: { color: "#f0c869", letterSpacing: 2.2, textTransform: "uppercase", fontSize: 11, fontWeight: "800" },
+  opsMoney: { color: "#fff", fontFamily: serif, fontSize: 40, marginTop: 4 },
+  opsSub: { color: "rgba(255,255,255,0.82)", fontSize: 13, marginTop: 4 },
+  opsSection: { color: "#7a1f3f", fontFamily: serif, fontSize: 22, marginTop: 2 },
+  opsGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  opsTile: { width: "48%", flexGrow: 1, borderRadius: 20, padding: 14, gap: 6, minHeight: 118 },
+  opsIcon: { width: 34, height: 34, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  opsLabel: { fontSize: 16, fontWeight: "800" },
+  opsCopy: { color: "#6d6258", fontSize: 12 },
   deskGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   deskCover: { width: "100%", height: 180, borderRadius: 14, backgroundColor: "#efe4da" },
   deskHero: { width: 260, height: 340, borderRadius: 18, backgroundColor: "#efe4da" },
@@ -3348,6 +3377,50 @@ const styles = StyleSheet.create({
   kindLive: { color: "#16100d" },
   kindDot: { color: "#c4b39a", fontSize: 22 },
   store: { flex: 1, backgroundColor: "#f8f3ec" },
+  jewelHead: {
+    paddingTop: 52,
+    paddingHorizontal: 18,
+    paddingBottom: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  jewelMark: { fontFamily: serif, fontSize: 30, color: "#fff", fontStyle: "italic", lineHeight: 32 },
+  jewelSub: { color: "#f0c869", fontSize: 10, letterSpacing: 1.6, textTransform: "uppercase", marginTop: 2 },
+  jewelTitle: { fontFamily: serif, fontSize: 26, color: "#fff" },
+  jewelKicker: { color: "#f0c869", letterSpacing: 2.2, textTransform: "uppercase", fontSize: 11, fontWeight: "800" },
+  jewelOut: { color: "#f0c869", fontSize: 16, fontWeight: "800", width: 38, textAlign: "center" },
+  jewelIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: "rgba(255,255,255,0.16)",
+    borderWidth: 1,
+    borderColor: "rgba(240,200,105,0.45)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  jewelTabs: {
+    position: "absolute",
+    left: 12,
+    right: 12,
+    bottom: 12,
+    backgroundColor: "#2a1018",
+    borderRadius: 28,
+    borderWidth: 1,
+    borderColor: "rgba(240,200,105,0.38)",
+    flexDirection: "row",
+    paddingTop: 8,
+    paddingBottom: 8,
+    shadowColor: "#1a0610",
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
+  },
+  jewelTabText: { fontSize: 10, color: "rgba(255,255,255,0.62)", fontWeight: "600" },
+  jewelTabOn: { color: "#f0c869", fontWeight: "800" },
+  jewelTabLive: { backgroundColor: "rgba(240,200,105,0.14)", marginHorizontal: 2, borderRadius: 16, paddingVertical: 4 },
   navyBar: {
     paddingTop: 52,
     paddingHorizontal: 18,
@@ -3565,33 +3638,36 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: "#f0e6d6",
+    borderColor: "#ead7b4",
     padding: 10,
     paddingBottom: 12,
     shadowColor: "#33101f",
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 2,
+    shadowOpacity: 0.1,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
   },
-  tile: { borderRadius: 14, overflow: "hidden", backgroundColor: "#efe4da" },
+  tile: { borderRadius: 12, overflow: "hidden", backgroundColor: "#f4f1ec" },
+  photoWell: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "#f4f1ec", paddingHorizontal: 8, paddingTop: 10, paddingBottom: 8 },
+  photoFit: { width: "100%", height: "100%" },
   tileLoader: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, overflow: "hidden", backgroundColor: "#e9ded0" },
   skLine: { height: 12, borderRadius: 6, backgroundColor: "#e2d4c2", marginVertical: 5 },
   skTitle: { width: 120, height: 16, borderRadius: 8, backgroundColor: "#ecd9c4" },
   offBadge: {
     position: "absolute",
-    top: 10,
-    left: 10,
-    backgroundColor: "#7a1f3f",
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    top: 8,
+    left: 8,
+    backgroundColor: "#1f7a4d",
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
   },
   offBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "800", letterSpacing: 0.6 },
   dealBody: { paddingHorizontal: 2, paddingTop: 10, gap: 2, minHeight: 72 },
   cardPrices: { paddingHorizontal: 2, paddingBottom: 2, paddingTop: 2 },
-  salePrice: { color: "#7a1f3f", fontSize: 15, fontWeight: "800" },
-  mrpPrice: { color: "#b3a494", fontSize: 11, textDecorationLine: "line-through" },
+  salePrice: { color: "#1c1c1c", fontSize: 15, fontWeight: "800" },
+  mrpPrice: { color: "#9a9088", fontSize: 11, textDecorationLine: "line-through" },
+  offGreen: { color: "#1f7a4d", fontSize: 12, fontWeight: "800" },
   offInline: { color: "#7a1f3f", fontSize: 12, fontWeight: "800" },
   addBtn: { marginTop: 10, backgroundColor: "#7a1f3f", borderRadius: 12, paddingVertical: 10, alignItems: "center", justifyContent: "center", flexDirection: "row", gap: 4 },
   qtyRow: {
@@ -3610,11 +3686,11 @@ const styles = StyleSheet.create({
   addBtnText: { color: "#ffffff", fontSize: 13, fontWeight: "700" },
   tileHeart: {
     position: "absolute",
-    top: 14,
-    right: 14,
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    top: 6,
+    right: 6,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: "rgba(255,255,255,0.95)",
     alignItems: "center",
     justifyContent: "center",
@@ -3626,18 +3702,10 @@ const styles = StyleSheet.create({
   },
   tileHeartOn: { backgroundColor: "#7a1f3f" },
   tileHeartMark: { fontSize: 16, color: "#111111" },
-  tileFade: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: 64,
-    backgroundColor: "rgba(28,10,14,0.16)",
-  },
   tileAdd: {
     position: "absolute",
-    right: 10,
-    bottom: 10,
+    right: 8,
+    bottom: 8,
     width: 38,
     height: 38,
     borderRadius: 19,
