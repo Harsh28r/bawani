@@ -79,6 +79,7 @@ const LINKS: { href: string; label: string; desk: boolean; perm?: Permission }[]
   { href: "/orders", label: "Orders", desk: false, perm: "orders" },
   { href: "/places", label: "Places", desk: true, perm: "places" },
   { href: "/team", label: "Team", desk: true, perm: "team" },
+  { href: "/permissions", label: "Permissions", desk: true, perm: "team" },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -238,7 +239,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
       pathname.startsWith("/floor") ||
       pathname.startsWith("/collections") ||
       pathname.startsWith("/places") ||
-      pathname.startsWith("/team");
+      pathname.startsWith("/team") ||
+      pathname.startsWith("/permissions");
     if (isFieldRole(session.role) && desk) router.replace("/showroom");
   }, [pathname, ready, router, session]);
 
@@ -247,7 +249,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/floor") ||
     pathname.startsWith("/collections") ||
     pathname.startsWith("/places") ||
-    pathname.startsWith("/team");
+    pathname.startsWith("/team") ||
+    pathname.startsWith("/permissions");
   if (isFieldRole(session.role) && desk) return <Boot />;
 
   const home = isFieldRole(session.role) ? "/showroom" : "/floor";

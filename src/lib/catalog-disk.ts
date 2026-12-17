@@ -2,6 +2,7 @@ import fs from "fs";
 import path from "path";
 import { put } from "@vercel/blob";
 import { houseDb } from "./mongo";
+import { s3Ready, uploadCloth } from "./s3";
 import { seedPieces, type SeedPiece } from "./photo-seed";
 
 type Disk = { added: SeedPiece[]; photos: Record<string, string | string[]>; held: string[] };
@@ -61,8 +62,11 @@ async function savePhotoBlob(dataUrl: string) {
   if (!match) throw new Error("Add a photo of the cloth.");
   const buffer = Buffer.from(match[2], "base64");
   if (buffer.length < 32) throw new Error("That photo could not be read.");
+  const ext = match[1] === "image/png" ? "png" : match[1] === "image/webp" ? "webp" : "jpg";
   const id = `ph-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const blob = await put(`cloth/${id}.jpg`, buffer, {
+  const key = `cloth/${id}.${ext}`;
+  if (s3Ready()) return uploadCloth(key, buffer, match[1]);
+  const blob = await put(key, buffer, {
     access: "public",
     contentType: match[1],
     addRandomSuffix: false,

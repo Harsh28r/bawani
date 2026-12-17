@@ -2,55 +2,19 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { can, inr, isToday, lineTotal, modeLabel, permLabel, PERMISSIONS, ROLE_PERMS, roleLabel } from "@/lib/format";
+import { can, inr, isToday, lineTotal, modeLabel, permLabel, PERMISSIONS, roleLabel } from "@/lib/format";
 import { useHouse } from "@/lib/store";
 import { houseKeyHeaders } from "@/lib/house-key";
 import { useLivePings } from "@/lib/use-live";
 import type { Permission, Person, Role } from "@/lib/types";
-
-function PermGrid({
-  value,
-  onChange,
-  lockedSuper,
-}: {
-  value: Permission[];
-  onChange: (next: Permission[]) => void;
-  lockedSuper?: boolean;
-}) {
-  function toggle(perm: Permission) {
-    if (lockedSuper && perm === "team") return;
-    onChange(value.includes(perm) ? value.filter((item) => item !== perm) : [...value, perm]);
-  }
-  return (
-    <div className="perm-grid">
-      {PERMISSIONS.map((perm) => {
-        const on = value.includes(perm.id) || (lockedSuper && perm.id === "team");
-        const fixed = perm.id === "catalog" || (lockedSuper && perm.id === "team");
-        return (
-          <button
-            key={perm.id}
-            type="button"
-            className={on ? "perm on" : "perm"}
-            disabled={fixed}
-            onClick={() => toggle(perm.id)}
-            title={perm.hint}
-          >
-            <span className="perm-check" aria-hidden>{on ? "✓" : ""}</span>
-            <strong>{perm.label}</strong>
-            <small>{perm.hint}</small>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
+import { PermGrid } from "@/components/PermissionsView";
 
 function permsOf(person: Person): Permission[] {
   return person.perms ?? PERMISSIONS.map((item) => item.id).filter((id) => can(person, id));
 }
 
 export function TeamView() {
-  const { people, orders, session, addPerson, updatePerson, deletePerson, saveRolePerms, rolePerms } = useHouse();
+  const { people, orders, session, addPerson, updatePerson, deletePerson } = useHouse();
   const { pings } = useLivePings();
   const [name, setName] = useState("");
   const [loginId, setLoginId] = useState("");
@@ -66,9 +30,6 @@ export function TeamView() {
   const [draft, setDraft] = useState<{ name: string; phone: string; area: string; role: Role; pin: string; perms: Permission[]; custom: boolean } | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
   const [editNote, setEditNote] = useState<string | null>(null);
-  const [roleDraft, setRoleDraft] = useState<{ role: Role; perms: Permission[] } | null>(null);
-  const [roleError, setRoleError] = useState<string | null>(null);
-  const [roleNote, setRoleNote] = useState<string | null>(null);
   const sales = people.filter((person) => person.role === "sales");
   const customers = people.filter((person) => person.role === "user");
   const desk = people.filter((person) => person.role === "super" || person.role === "admin");
@@ -87,27 +48,6 @@ export function TeamView() {
     });
     setEditError(null);
     setEditNote(null);
-  }
-
-  function rolePermsFor(role: Role): Permission[] {
-    return rolePerms[role] ?? ROLE_PERMS[role] ?? [];
-  }
-
-  function startRoleDefaults(role: Role) {
-    setRoleDraft({ role, perms: [...rolePermsFor(role)] });
-    setRoleError(null);
-    setRoleNote(null);
-  }
-
-  async function saveRoleDefaults() {
-    if (!roleDraft) return;
-    const message = await saveRolePerms({ [roleDraft.role]: roleDraft.perms });
-    if (message) {
-      setRoleError(message);
-      return;
-    }
-    setRoleNote(`${roleLabel(roleDraft.role)} defaults saved — every login using them picks it up within a minute.`);
-    setRoleDraft(null);
   }
 
   function removePerson(person: Person) {
@@ -248,12 +188,19 @@ export function TeamView() {
   return (
     <div>
       <header className="page-head">
-        <p className="eyebrow">Every login, every permission</p>
+        <p className="eyebrow">People and logins</p>
         <h1>Team</h1>
         <p className="lede">
-          Sales and customers sign in with phone + PIN. Tick exactly what each login can do — it applies on the app and the website.
+          Sales and customers sign in with phone + PIN. Role-wide permissions live on their own page.
         </p>
       </header>
+      <Link href="/permissions" className="perm-jump">
+        <span>
+          <strong>Permissions</strong>
+          <small>Sales, admin, and customer defaults. One grid for the whole house.</small>
+        </span>
+        <em>Open</em>
+      </Link>
       <h2 className="section-label">The road · sales <span className="count">{sales.length}</span></h2>
       <div className="people">
         {sales.map((person) =>
@@ -312,56 +259,6 @@ export function TeamView() {
           ),
         )}
       </div>
-      {canTeam ? (
-        <section className="panel">
-          <div className="panel-head">
-            <h2>Role defaults</h2>
-            <p>
-              Permissions every login gets automatically when its role is picked — new logins and anyone not using custom permissions.
-              Super admin always has everything.
-            </p>
-          </div>
-          {roleDraft ? (
-            <>
-              <p className="eyebrow" style={{ margin: "10px 0 8px" }}>
-                {roleLabel(roleDraft.role)} defaults
-              </p>
-              <PermGrid
-                value={roleDraft.perms}
-                onChange={(next) => setRoleDraft({ ...roleDraft, perms: next })}
-              />
-              {roleError ? <p className="notice">{roleError}</p> : null}
-              <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
-                <button className="btn primary" type="button" onClick={() => void saveRoleDefaults()}>
-                  Save {roleLabel(roleDraft.role).toLowerCase()} defaults
-                </button>
-                <button className="btn quiet" type="button" onClick={() => setRoleDraft(null)}>
-                  Cancel
-                </button>
-              </div>
-            </>
-          ) : (
-            <div className="role-defaults-summary">
-              {(["sales", "admin", "user"] as Role[]).map((role) => (
-                <div key={role} className="role-defaults-row">
-                  <span className={`role-badge ${role}`}>{roleLabel(role)}</span>
-                  <span className="perm-chips">
-                    {rolePermsFor(role).map((perm) => (
-                      <span key={perm} className="perm-chip">{permLabel(perm)}</span>
-                    ))}
-                  </span>
-                  <button type="button" className="text-btn" style={{ marginLeft: "auto" }} onClick={() => startRoleDefaults(role)}>
-                    Edit
-                  </button>
-                </div>
-              ))}
-              <p className="gate-hint" style={{ marginTop: 8 }}>
-                Super admin always has every permission. {roleNote}
-              </p>
-            </div>
-          )}
-        </section>
-      ) : null}
       {editing && draft ? (
         <section className="panel">
           <div className="panel-head">
@@ -423,7 +320,7 @@ export function TeamView() {
                 <small>
                   {draft.custom
                     ? "This login uses the ticks below, not the role defaults."
-                    : `Off — follows the ${roleLabel(draft.role)} defaults. Untick role defaults above to change them for everyone.`}
+                    : `Off — follows the ${roleLabel(draft.role)} defaults on the Permissions page.`}
                 </small>
               </span>
             </label>
@@ -508,7 +405,7 @@ export function TeamView() {
           <input type="checkbox" checked={customPerms} onChange={(event) => setCustomPerms(event.target.checked)} />
           <span>
             <strong>Custom permissions</strong>
-            <small>Off — this login follows the {roleLabel(role)} defaults. Change them above and everyone on that role updates.</small>
+            <small>Off — this login follows the {roleLabel(role)} defaults on the Permissions page.</small>
           </span>
         </label>
         {customPerms ? (
