@@ -80,6 +80,7 @@ const LINKS: { href: string; label: string; desk: boolean; perm?: Permission }[]
   { href: "/places", label: "Places", desk: true, perm: "places" },
   { href: "/team", label: "Team", desk: true, perm: "team" },
   { href: "/permissions", label: "Permissions", desk: true, perm: "team" },
+  { href: "/settings", label: "Settings", desk: true },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {
@@ -240,7 +241,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
       pathname.startsWith("/collections") ||
       pathname.startsWith("/places") ||
       pathname.startsWith("/team") ||
-      pathname.startsWith("/permissions");
+      pathname.startsWith("/permissions") ||
+      pathname.startsWith("/settings");
     if (isFieldRole(session.role) && desk) router.replace("/showroom");
   }, [pathname, ready, router, session]);
 
@@ -250,13 +252,16 @@ export function Shell({ children }: { children: React.ReactNode }) {
     pathname.startsWith("/collections") ||
     pathname.startsWith("/places") ||
     pathname.startsWith("/team") ||
-    pathname.startsWith("/permissions");
+    pathname.startsWith("/permissions") ||
+    pathname.startsWith("/settings");
   if (isFieldRole(session.role) && desk) return <Boot />;
 
   const home = isFieldRole(session.role) ? "/showroom" : "/floor";
-  const links = LINKS.filter(
-    (link) => (!isFieldRole(session.role) || !link.desk) && (!link.perm || can(session, link.perm)),
-  );
+  const links = LINKS.filter((link) => {
+    if (isFieldRole(session.role) && link.desk) return false;
+    if (link.href === "/settings" && !can(session, "upload") && !can(session, "sections")) return false;
+    return !link.perm || can(session, link.perm);
+  });
 
   return (
     <div className="shell">

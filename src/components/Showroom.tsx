@@ -247,12 +247,13 @@ export function Showroom() {
                   <p>{product.fabric}</p>
                   <div className="price-row">
                     <strong>{inr(product.price)}</strong>
-                    <s>{inr(product.mrp)}</s>
+                    {product.mrp > product.price ? <s>{inr(product.mrp)}</s> : null}
                   </div>
                   <small>
                     {(product.photos?.length ?? 0) > 1 ? `${product.photos?.length} photos · ` : ""}
-                    {soldOut ? "Out of the house" : onCounter ? `${onCounter} on the counter` : `${product.stock} in the house`}
+                    {soldOut ? "Out of the house" : `${product.stock} in the house`}
                   </small>
+                  <span className={onCounter ? "piece-add on" : "piece-add"}>{soldOut ? "Out" : onCounter ? `${onCounter} added` : "Add"}</span>
                 </div>
               </button>
             );

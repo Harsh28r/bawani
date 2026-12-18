@@ -272,7 +272,10 @@ export function CollectionDesk({ id }: { id: string }) {
               <p>
                 {product.fabric} · {product.sku}
               </p>
-              <strong>{inr(product.price)}</strong>
+              <div className="price-row">
+                <strong>{inr(product.price)}</strong>
+                {product.mrp > product.price ? <s>{inr(product.mrp)}</s> : null}
+              </div>
               <small>{product.stock} in the house</small>
               {canUpload ? (
                 <label className="text-btn photo-replace">

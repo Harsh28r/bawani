@@ -1,10 +1,15 @@
 import { houseDb } from "./mongo";
+import { sectionColors, sectionFonts, type SectionFont } from "./section-style";
+
+export { sectionColors, sectionFonts, type SectionFont };
 
 export type HomeSection = {
   id: string;
   title: string;
   collectionId: string;
   trending?: boolean;
+  font?: SectionFont;
+  color?: string;
 };
 
 export const defaultSections: HomeSection[] = [
@@ -24,7 +29,9 @@ function clean(input: unknown): HomeSection[] {
       const title = row.title?.trim() ?? "";
       const collectionId = row.collectionId?.trim() ?? "";
       if (!title || !collectionId) return null;
-      return { id: row.id?.trim() || `s${index + 1}`, title, collectionId, trending: row.trending === true };
+      const font = sectionFonts.includes(row.font as SectionFont) ? (row.font as SectionFont) : "serif";
+      const color = sectionColors.includes(row.color as (typeof sectionColors)[number]) ? row.color : "#7a1f3f";
+      return { id: row.id?.trim() || `s${index + 1}`, title, collectionId, trending: row.trending === true, font, color };
     })
     .filter((item): item is HomeSection => Boolean(item))
     .slice(0, 8);
