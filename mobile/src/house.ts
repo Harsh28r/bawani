@@ -113,7 +113,7 @@ export async function checkLogin(phone: string, pin: string) {
   }
 }
 
-export const APP_VERSION = "1.2.7";
+export const APP_VERSION = "1.2.8";
 
 export type AppRelease = { version: string; apk: string };
 
