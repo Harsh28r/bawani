@@ -27,8 +27,9 @@ import {
 import appLogo from "./assets/logo.jpg";
 import orderBeep from "./assets/order-beep.wav";
 import { Kind, collections, inr, pieces, sales, shops } from "./src/catalog";
-import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, fetchAppRelease, isNewerVersion, APP_VERSION, houseHeaders, type HouseCategory, type HouseSection, type Permission } from "./src/house";
+import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, fetchAppRelease, isNewerVersion, APP_VERSION, houseHeaders, phoneTen, phoneShow, pinFour, type HouseCategory, type HouseSection, type Permission } from "./src/house";
 import { saveClothPhotos, shareOnWhatsApp } from "./src/cloth-files";
+import { readyOrderNotices, showOrderNotice } from "./src/order-notice";
 import { photoOf, photosOf } from "./src/photos";
 
 type Page = "gallery" | "viewer" | "wishlist" | "cart" | "order" | "slip" | "profile" | "history" | "desk";
@@ -439,7 +440,7 @@ export default function App() {
       }
       setReached(true);
       const remote = house.pieces;
-      const stamp = `${(house.sections ?? []).map((item) => item.title + item.collectionId).join(",")}@${house.categories.map((item) => item.id + item.name).join(",")}@${remote
+      const stamp = `${(house.sections ?? []).map((item) => item.title + item.collectionId + (item.font ?? "") + (item.color ?? "") + (item.trending ? "1" : "0")).join(",")}@${house.categories.map((item) => item.id + item.name).join(",")}@${remote
         .map((item) => `${item.id}:${item.name}:${item.collectionId}:${item.held ? "hold" : "sell"}:${(item.photos?.length ? item.photos : [item.photo]).join(",")}`)
         .join("|")}`;
       if (stamp === seen.current) return;
@@ -694,11 +695,19 @@ export default function App() {
   }
 
   async function enter() {
-    const digits = loginPhone.replace(/\D/g, "").slice(-10);
-    const code = pin.trim();
-    const tail = (value: string) => value.replace(/\D/g, "").slice(-10);
+    const digits = phoneTen(loginPhone);
+    const code = pinFour(pin);
+    if (!digits) {
+      setSignError("Enter a 10-digit mobile number.");
+      return;
+    }
+    if (!code) {
+      setSignError("Enter the 4-digit PIN.");
+      return;
+    }
+    const tail = (value: string) => phoneTen(value);
 
-    const remote = await checkLogin(loginPhone, code);
+    const remote = await checkLogin(digits, code);
     if (remote) {
       if (remote.role === "super" || remote.role === "admin") {
         setPerson({
@@ -733,7 +742,7 @@ export default function App() {
     // Offline fallback — local demo logins only when the house API is unreachable.
     const local = sales.find((item) => tail(item.phone) === digits);
     if (local) {
-      if (local.phone.replace(/\D/g, "").slice(-4) !== code) {
+      if (phoneTen(local.phone)?.slice(-4) !== code) {
         setSignError("That phone number and PIN do not match.");
         return;
       }
@@ -746,7 +755,7 @@ export default function App() {
     }
     const desk = deskLogins.find((item) => tail(item.phone) === digits);
     if (desk) {
-      if (desk.phone.replace(/\D/g, "").slice(-4) !== code) {
+      if (phoneTen(desk.phone)?.slice(-4) !== code) {
         setSignError("That phone number and PIN do not match.");
         return;
       }
@@ -814,7 +823,7 @@ export default function App() {
               <Ionicons name="call-outline" size={18} color="#7a1f3f" />
               <TextInput
                 value={loginPhone}
-                onChangeText={setLoginPhone}
+                onChangeText={(value) => setLoginPhone(value.replace(/[^\d\s+\-()]/g, ""))}
                 keyboardType="phone-pad"
                 autoCorrect={false}
                 placeholder="98XXX XXXXX"
@@ -1154,7 +1163,7 @@ export default function App() {
             <Field
               label="Phone · required"
               value={profilePhone}
-              onChange={(value) => setProfilePhone(value.replace(/\D/g, "").slice(0, 10))}
+              onChange={(value) => setProfilePhone(value.replace(/[^\d\s+\-()]/g, ""))}
               keyboard="number-pad"
             />
             <Field label="Area · required" value={profileArea} onChange={setProfileArea} />
@@ -1162,11 +1171,12 @@ export default function App() {
             <Pressable
               style={styles.signButton}
               onPress={() => {
-                if (profilePhone.length < 10 || !profileArea.trim()) {
-                  setProfileNote("Phone and area are required.");
+                const ten = phoneTen(profilePhone);
+                if (!ten || !profileArea.trim()) {
+                  setProfileNote("Enter a 10-digit phone and the area.");
                   return;
                 }
-                setPerson({ ...person, phone: profilePhone, area: profileArea.trim() });
+                setPerson({ ...person, phone: phoneShow(ten), area: profileArea.trim() });
                 setPlace((current) => current || profileArea.trim());
                 setProfileNote("Saved.");
               }}
@@ -1481,6 +1491,18 @@ export default function App() {
   const sareeCover = shelf.find((item) => item.kind === "saree") ?? null;
   const dressCover = shelf.find((item) => item.kind === "dress") ?? null;
 
+  const sectionLook = (section: HouseSection) => {
+    const font = section.font ?? "serif";
+    return {
+      color: section.color || "#7a1f3f",
+      fontFamily: font === "sans" ? undefined : serif,
+      fontStyle: font === "italic" ? ("italic" as const) : ("normal" as const),
+      fontWeight: font === "sans" || font === "display" ? ("800" as const) : ("600" as const),
+      letterSpacing: font === "display" ? 2.2 : 0.4,
+      textTransform: font === "display" ? ("uppercase" as const) : ("none" as const),
+    };
+  };
+
   const sectionBand = (section: HouseSection, index: number) => {
     const shots = shelf
       .filter((item) => item.collectionId === section.collectionId)
@@ -1492,7 +1514,7 @@ export default function App() {
       <View key={section.id}>
         <View style={styles.titleRow}>
           <View style={styles.titleRule} />
-          <Text style={styles.blockTitle}>{section.title}</Text>
+          <Text style={[styles.blockTitle, sectionLook(section)]}>{section.title}</Text>
           <View style={styles.titleRule} />
         </View>
         {layout === 0 ? (
@@ -1504,7 +1526,7 @@ export default function App() {
               <View style={styles.bannerScrim} />
               <View style={styles.bannerGlow} />
               <View style={styles.bannerCopy}>
-                <Text style={styles.bannerTitle}>{section.title}</Text>
+                <Text style={[styles.bannerTitle, sectionLook(section), styles.bannerTitleChip]}>{section.title}</Text>
                 <View style={styles.shopNowPill}>
                   <Text style={styles.shopNowText}>Shop now</Text>
                 </View>
@@ -1717,7 +1739,7 @@ export default function App() {
                         />
                       </View>
                       <View style={styles.bandInfo}>
-                        <Text style={styles.bandTitle} numberOfLines={1}>
+                        <Text style={[styles.bandTitle, sectionLook(section)]} numberOfLines={1}>
                           {section.title}
                         </Text>
                         <Text style={styles.bandCount}>
@@ -1936,7 +1958,7 @@ function HoldSignal({ held, onHold, compact }: { held: boolean; onHold: (held: b
             <Ionicons name="pause" size={18} color={held ? "#fff" : "#8d736c"} />
           </View>
           <Text style={[styles.actionLabel, held && styles.actionLabelHold]}>Hold</Text>
-          <Text style={styles.actionHint}>Hidden from sales</Text>
+          <Text style={styles.actionHint}>Hidden from sales and customers</Text>
         </Pressable>
       </View>
     </View>
@@ -1992,6 +2014,10 @@ function DeskHouse({
   const cardWidth = (width - 18 * 2 - 10) / 2;
 
   useEffect(() => {
+    void readyOrderNotices();
+  }, []);
+
+  useEffect(() => {
     if (seenOrders.current === null) {
       if (orders.length === 0) return;
       seenOrders.current = new Set(orders.map((order) => order.id));
@@ -2005,6 +2031,13 @@ function DeskHouse({
     );
     void pingSound.seekTo(0).then(() => pingSound.play());
     Vibration.vibrate(250);
+    fresh.forEach((order) => {
+      const place = order.place || order.shop;
+      void showOrderNotice(
+        `New order · ${order.buyer}`,
+        `${order.salesName}${place ? ` · ${place}` : ""} · ${inr(order.total)}`,
+      );
+    });
   }, [orders, pingSound]);
 
   useEffect(() => {
@@ -2150,13 +2183,20 @@ function DeskHouse({
         {items.map((item) => (
           <View key={item.id} style={{ width: cardWidth }}>
             <Pressable onPress={() => setPieceId(item.id)}>
-              <Image source={item.source} style={styles.deskCover} resizeMode="cover" />
+              <View>
+                <Image source={item.source} style={styles.deskCover} resizeMode="cover" />
+                {item.held ? (
+                  <View style={styles.holdBadge}>
+                    <Text style={styles.holdBadgeText}>On hold</Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={styles.tileName} numberOfLines={1}>
                 {item.name}
               </Text>
               <Text style={styles.salePrice}>{inr(item.price)}</Text>
             </Pressable>
-            {canRep(me, "hold") ? <HoldSignal compact held={item.held} onHold={(held) => onHold(item.id, held)} /> : null}
+            {role === "super" ? <HoldSignal compact held={item.held} onHold={(held) => onHold(item.id, held)} /> : null}
           </View>
         ))}
       </View>
@@ -2177,10 +2217,17 @@ function DeskHouse({
         <Text style={styles.muted}>
           {piece.collectionName} · {piece.fabric} · {piece.stock} in the house
         </Text>
+        {piece.held ? (
+          <View style={styles.holdFlag}>
+            <Text style={styles.holdFlagText}>On hold</Text>
+          </View>
+        ) : null}
         <Text style={styles.orderLede}>
-          {piece.held ? "Red. This cloth is on hold. Sales will not see it." : "Green. Sales can see this and sell it."}
+          {piece.held
+            ? "On hold. Admin can still see it. Sales and customers will not."
+            : "On sale. Sales and customers can see this cloth."}
         </Text>
-        {canRep(me, "hold") ? <HoldSignal held={piece.held} onHold={(held) => onHold(piece.id, held)} /> : null}
+        {role === "super" ? <HoldSignal held={piece.held} onHold={(held) => onHold(piece.id, held)} /> : null}
         <ClothActions
           sources={piece.photos.length ? piece.photos : [piece.source]}
           name={piece.name}
@@ -2298,7 +2345,11 @@ function DeskHouse({
     });
     body = (
       <View style={{ gap: 12 }}>
-        <Text style={styles.orderLede}>Green means sales can sell it. Red means hold. They will not see that cloth.</Text>
+        <Text style={styles.orderLede}>
+          {role === "super"
+            ? "Sell shows the cloth to sales and customers. Hold keeps it for admin only, with an On hold label."
+            : "Held cloth stays here with an On hold label. Sales and customers do not see it."}
+        </Text>
         <TextInput
           value={query}
           onChangeText={setQuery}
@@ -2731,7 +2782,7 @@ function DeskHouse({
                       <Image key={index} source={source} style={styles.pingThumb} resizeMode="cover" />
                     ))}
                     <View style={{ flex: 1 }}>
-                      <Text style={styles.muted} numberOfLines={1}>
+                      <Text style={styles.pingWho} numberOfLines={1}>
                         {ping.salesName}
                         {ping.shop ? ` · ${ping.shop}` : ""}
                       </Text>
@@ -3280,6 +3331,24 @@ const styles = StyleSheet.create({
   opsCopy: { color: "#6d6258", fontSize: 12 },
   deskGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   deskCover: { width: "100%", height: 180, borderRadius: 14, backgroundColor: "#efe4da" },
+  holdBadge: {
+    position: "absolute",
+    left: 8,
+    top: 8,
+    backgroundColor: "#9e2b45",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  holdBadgeText: { color: "#fff", fontSize: 11, fontWeight: "800", letterSpacing: 0.3 },
+  holdFlag: {
+    alignSelf: "flex-start",
+    backgroundColor: "#9e2b45",
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  holdFlagText: { color: "#fff", fontSize: 13, fontWeight: "800", letterSpacing: 0.4 },
   deskHero: { width: 260, height: 340, borderRadius: 18, backgroundColor: "#efe4da" },
   deskMini: { width: 56, height: 72, borderRadius: 10, backgroundColor: "#efe4da" },
   deskSearch: {
@@ -3508,7 +3577,8 @@ const styles = StyleSheet.create({
   bannerScrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 110, backgroundColor: "rgba(40,12,16,0.38)" },
   bannerGlow: { position: "absolute", top: -70, right: -30, width: 210, height: 210, borderRadius: 105, backgroundColor: "rgba(233,196,106,0.28)" },
   bannerCopy: { position: "absolute", left: 16, right: 16, bottom: 16 },
-  bannerTitle: { color: "#fff", fontFamily: serif, fontSize: 30, fontWeight: "700" },
+  bannerTitle: { color: "#7a1f3f", fontFamily: serif, fontSize: 28, fontWeight: "700" },
+  bannerTitleChip: { alignSelf: "flex-start", backgroundColor: "rgba(255,255,255,0.92)", overflow: "hidden", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 2 },
   shopNowPill: {
     marginTop: 8,
     alignSelf: "flex-start",
@@ -3597,10 +3667,11 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   pingHead: { flexDirection: "row", alignItems: "center", gap: 6 },
-  pingTitle: { flex: 1, color: "#38221e", fontWeight: "700", fontSize: 13 },
+  pingTitle: { flex: 1, color: "#33101f", fontFamily: serif, fontWeight: "700", fontSize: 15 },
+  pingWho: { color: "#7a3a42", fontSize: 13 },
   pingMeta: { flexDirection: "row", alignItems: "center", gap: 10 },
   pingThumb: { width: 44, height: 56, borderRadius: 10, backgroundColor: "#f4efe6" },
-  pingTotal: { color: "#7a1f3f", fontWeight: "800", fontSize: 15, marginTop: 2 },
+  pingTotal: { color: "#b98d2f", fontWeight: "800", fontSize: 16, marginTop: 2 },
   tabOn: { color: "#7a1f3f" },
   shopBar: {
     position: "absolute",

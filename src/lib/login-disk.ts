@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { phoneDigits, seedLogins, type LoginRecord, type LoginRole } from "./login-seed";
+import { phoneShow, phoneTen, pinFour, seedLogins, type LoginRecord, type LoginRole } from "./login-seed";
 import { houseDb } from "./mongo";
 
 type LoginDoc = LoginRecord & { _id: string };
@@ -89,29 +89,27 @@ export async function listLogins() {
 }
 
 export async function findLogin(phone: string, pin: string) {
-  const digits = phoneDigits(phone).slice(-10);
-  const code = pin.trim();
-  if (digits.length < 10 || !/^\d{4}$/.test(code)) return null;
+  const digits = phoneTen(phone);
+  const code = pinFour(pin);
+  if (!digits || !code) return null;
   const [rolePerms, removed] = await Promise.all([getRolePerms(), removedIds()]);
   const person = [...(await extras()), ...seedLogins].find(
     (item) =>
       !removed.has(item.id) &&
-      (phoneDigits(item.phone ?? "").slice(-10) === digits || item.id === digits),
+      (phoneTen(item.phone ?? "") === digits || item.id === digits),
   );
   if (!person || person.pin !== code) return null;
   return { person: publicPerson(person), rolePerms };
 }
 
 export async function deleteLogin(idOrPhone: string) {
-  const digits = phoneDigits(idOrPhone).slice(-10);
+  const digits = phoneTen(idOrPhone);
   const key = idOrPhone.trim().toLowerCase();
   const removed = await removedIds();
   const all = [...(await extras()), ...seedLogins].filter((person) => !removed.has(person.id));
   const target =
     all.find((item) => item.id.toLowerCase() === key) ??
-    (digits.length >= 10
-      ? all.find((item) => phoneDigits(item.phone ?? "").slice(-10) === digits)
-      : undefined);
+    (digits ? all.find((item) => phoneTen(item.phone ?? "") === digits) : undefined);
   if (!target) return false;
   if (seedLogins.some((seed) => seed.id === target.id)) {
     await (await settings()).updateOne(
@@ -134,20 +132,22 @@ export async function saveLogin(input: {
   pin?: string;
   perms?: string[] | null;
 }) {
-  const digits = phoneDigits(input.phone);
-  if (digits.length < 10) throw new Error("Enter a 10-digit phone number.");
-  const pin = (input.pin ?? "").trim();
+  const digits = phoneTen(input.phone);
+  if (!digits) throw new Error("Enter a 10-digit phone number.");
+  const typedPin = (input.pin ?? "").trim();
+  const pin = typedPin ? pinFour(typedPin) : "";
+  if (typedPin && !pin) throw new Error("PIN must be 4 digits.");
   const editable = input.role === "admin" || input.role === "user" || input.role === "sales" ? input.role : null;
   const collection = await logins();
   const all = [...(await extras()), ...seedLogins];
-  const existing = all.find((item) => phoneDigits(item.phone ?? "").slice(-10) === digits.slice(-10));
+  const existing = all.find((item) => phoneTen(item.phone ?? "") === digits);
 
   if (existing) {
     const next: LoginRecord = {
       ...existing,
       name: input.name.trim() || existing.name,
       role: editable ?? existing.role,
-      phone: input.phone.trim(),
+      phone: phoneShow(digits),
       area: input.area?.trim() || existing.area,
       pin: pin || existing.pin,
       perms: input.perms === null ? undefined : input.perms ?? existing.perms,
@@ -168,7 +168,7 @@ export async function saveLogin(input: {
   const role: LoginRole = editable ?? "sales";
 
   const nextPin = pin || digits.slice(-4);
-  if (!/^\d{4}$/.test(nextPin)) throw new Error("PIN must be 4 digits.");
+  if (!pinFour(nextPin)) throw new Error("PIN must be 4 digits.");
   const base = (input.id ?? "").trim().toLowerCase() || `u${digits.slice(-4)}`;
   let id = base;
   let n = 2;
@@ -180,7 +180,7 @@ export async function saveLogin(input: {
     id,
     name: input.name.trim(),
     role,
-    phone: input.phone.trim(),
+    phone: phoneShow(digits),
     area: input.area?.trim() || "Surat",
     pin: nextPin,
     perms: input.perms ?? undefined,

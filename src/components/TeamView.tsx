@@ -5,6 +5,7 @@ import { useState } from "react";
 import { can, inr, isToday, lineTotal, modeLabel, permLabel, PERMISSIONS, roleLabel } from "@/lib/format";
 import { useHouse } from "@/lib/store";
 import { houseKeyHeaders } from "@/lib/house-key";
+import { phoneShow, phoneTen } from "@/lib/login-seed";
 import { useLivePings } from "@/lib/use-live";
 import type { Permission, Person, Role } from "@/lib/types";
 import { PermGrid } from "@/components/PermissionsView";
@@ -77,7 +78,7 @@ export function TeamView() {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
         body: JSON.stringify({
-          phone: draft.phone,
+          phone: phoneShow(draft.phone),
           name: draft.name.trim(),
           role: draft.role,
           area: draft.area,
@@ -109,7 +110,7 @@ export function TeamView() {
           id: loginId.trim().toLowerCase() || undefined,
           name: name.trim(),
           role,
-          phone,
+          phone: phoneShow(phone),
           area,
           pin: pin || undefined,
           perms: customPerms ? perms : null,
@@ -118,7 +119,7 @@ export function TeamView() {
     } catch {
       /* the website login is already saved in this browser */
     }
-    setMade(`${name.trim()} signs in with phone ${phone.trim()} and PIN ${pin.trim() || phone.replace(/\D/g, "").slice(-4)}.`);
+    setMade(`${name.trim()} signs in with phone ${phoneShow(phone)} and PIN ${pin.trim() || (phoneTen(phone) ?? "").slice(-4)}.`);
     setName("");
     setLoginId("");
     setPhone("");
@@ -277,7 +278,11 @@ export function TeamView() {
             </label>
             <label className="field">
               <span>Phone · login</span>
-              <input value={draft.phone} inputMode="tel" onChange={(event) => setDraft({ ...draft, phone: event.target.value })} />
+              <input
+                value={draft.phone}
+                inputMode="tel"
+                onChange={(event) => setDraft({ ...draft, phone: event.target.value.replace(/[^\d\s+\-()]/g, "") })}
+              />
             </label>
             <label className="field">
               <span>Area</span>
@@ -367,7 +372,12 @@ export function TeamView() {
           </label>
           <label className="field">
             <span>Phone · login</span>
-            <input value={phone} inputMode="tel" onChange={(event) => setPhone(event.target.value)} placeholder="98XXX XXXXX" />
+            <input
+              value={phone}
+              inputMode="tel"
+              onChange={(event) => setPhone(event.target.value.replace(/[^\d\s+\-()]/g, ""))}
+              placeholder="98XXX XXXXX"
+            />
           </label>
           <label className="field">
             <span>Login ID · optional</span>

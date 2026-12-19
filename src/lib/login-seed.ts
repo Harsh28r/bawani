@@ -14,6 +14,27 @@ export function phoneDigits(phone: string) {
   return phone.replace(/\D/g, "");
 }
 
+/** Indian mobile: 10 digits, with spaces, dashes, +91, 91, or a leading 0. */
+export function phoneTen(phone: string) {
+  let digits = phoneDigits(phone);
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  else if (digits.length === 13 && digits.startsWith("091")) digits = digits.slice(3);
+  if (!/^[6-9]\d{9}$/.test(digits)) return null;
+  return digits;
+}
+
+export function phoneShow(phone: string) {
+  const ten = phoneTen(phone);
+  if (!ten) return phone.trim();
+  return `${ten.slice(0, 5)} ${ten.slice(5)}`;
+}
+
+export function pinFour(pin: string) {
+  const digits = pin.replace(/\D/g, "");
+  return /^\d{4}$/.test(digits) ? digits : null;
+}
+
 export const seedLogins: LoginRecord[] = [
   { id: "super", name: "Ananya Shah", role: "super", phone: "98250 10001", area: "All territories", pin: "0001" },
   { id: "admin", name: "Rohan Mehta", role: "admin", phone: "98250 10002", area: "Catalog desk", pin: "0002" },

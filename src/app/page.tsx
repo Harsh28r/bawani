@@ -54,7 +54,7 @@ export default function Gate() {
               autoComplete="tel"
               inputMode="tel"
               value={phone}
-              onChange={(event) => setPhone(event.target.value.replace(/[^\d\s+]/g, ""))}
+              onChange={(event) => setPhone(event.target.value.replace(/[^\d\s+\-()]/g, ""))}
               placeholder="98XXX XXXXX"
             />
           </label>

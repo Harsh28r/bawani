@@ -152,6 +152,20 @@ export function Shell({ children }: { children: React.ReactNode }) {
         if (fresh.length > 0 && !isFieldRole(session?.role)) {
           setAlerts((current) => [...fresh, ...current].slice(0, 3));
         }
+        if (typeof Notification !== "undefined" && Notification.permission === "granted") {
+          for (const order of fresh) {
+            new Notification(`${order.salesName} wrote an order`, {
+              body: `${order.buyer} · ${order.place || order.shop} · ${inr(order.total)}`,
+              tag: order.id,
+            });
+          }
+          for (const { order, from } of moved) {
+            new Notification(`${order.code} moved`, {
+              body: `${statusLabel(from as OrderStatus)} → ${statusLabel((order.status ?? "placed") as OrderStatus)}`,
+              tag: `s-${order.id}-${order.status ?? "placed"}`,
+            });
+          }
+        }
       } catch {
         /* the desk will try again */
       }
@@ -162,6 +176,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
       live = false;
       window.clearInterval(timer);
     };
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || !can(session, "orders")) return;
+    if (typeof Notification === "undefined" || Notification.permission !== "default") return;
+    void Notification.requestPermission();
   }, [session]);
 
   useEffect(() => {
@@ -372,8 +392,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
             {alerts.map((order) => (
               <article key={order.id}>
                 <p>
-                  <strong>{order.salesName}</strong> wrote an order for {order.buyer}
-                  {order.pin ? ` · Pin ${order.pin}` : ""} · {inr(order.total)}
+                  <strong>{order.salesName}</strong> wrote an order for <em>{order.buyer}</em>
+                  {order.pin ? ` · Pin ${order.pin}` : ""} · <b>{inr(order.total)}</b>
                 </p>
                 <div className="alert-thumbs">
                   {order.lines.slice(0, 3).map((line) => {

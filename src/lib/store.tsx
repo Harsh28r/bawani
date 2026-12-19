@@ -28,6 +28,7 @@ import type {
   TrayLine,
 } from "./types";
 import { can, kmBetween, lineTotal, uid } from "./format";
+import { phoneShow, phoneTen, pinFour } from "./login-seed";
 import { houseKeyHeaders } from "./house-key";
 import { freshRoute } from "./live";
 
@@ -262,11 +263,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
       let changed = false;
       for (const remote of records) {
         if (!remote?.id) continue;
-        const remoteDigits = phoneDigits(remote.phone ?? "").slice(-10);
+        const remoteDigits = phoneTen(remote.phone ?? "");
         const index = people.findIndex(
           (person) =>
             person.id.toLowerCase() === remote.id.toLowerCase() ||
-            (remoteDigits.length >= 10 && phoneDigits(person.phone).slice(-10) === remoteDigits),
+            (remoteDigits !== null && phoneTen(person.phone) === remoteDigits),
         );
         const inherit = !Array.isArray(remote.perms);
         const pick = (role: Role) =>
@@ -456,12 +457,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
         writeSession(id);
       },
       signIn: async (id, pin) => {
-        const digits = id.replace(/\D/g, "").slice(-10);
-        const code = pin.trim();
-        const lookup = digits.length >= 10 ? digits : id.trim();
-        const local = dataRef.current.people.find(
-          (item) => phoneDigits(item.phone).slice(-10) === digits || item.id.toLowerCase() === id.trim().toLowerCase(),
-        );
+        const digits = phoneTen(id);
+        const code = pinFour(pin);
+        if (!digits) return { error: "Enter a 10-digit mobile number." };
+        if (!code) return { error: "Enter the 4-digit PIN." };
+        const lookup = digits;
+        const local = dataRef.current.people.find((item) => phoneTen(item.phone) === digits);
         const acceptLocal = () => {
           if (local && local.pin === code) {
             setSessionId(local.id);
@@ -582,13 +583,14 @@ export function Providers({ children }: { children: React.ReactNode }) {
         const who = sessionRef.current;
         if (!who || !can(who, "team")) return "Only a team manager can create a login.";
         const role: Role = input.role === "admin" || input.role === "user" ? input.role : "sales";
-        const digits = phoneDigits(input.phone);
-        if (digits.length < 10) return "Enter a 10-digit phone.";
-        if (dataRef.current.people.some((item) => phoneDigits(item.phone).slice(-10) === digits.slice(-10))) {
+        const digits = phoneTen(input.phone);
+        if (!digits) return "Enter a 10-digit phone.";
+        if (dataRef.current.people.some((item) => phoneTen(item.phone) === digits)) {
           return "That phone already has a login.";
         }
-        const pin = input.pin.trim() || digits.slice(-4);
-        if (!/^\d{4}$/.test(pin)) return "PIN must be 4 digits.";
+        const typedPin = input.pin.trim();
+        const pin = typedPin ? pinFour(typedPin) : digits.slice(-4);
+        if (!pin) return "PIN must be 4 digits.";
         let loginId = input.loginId.trim().toLowerCase();
         if (!loginId) loginId = role === "user" ? `c${digits.slice(-4)}` : "";
         if (loginId && !/^[a-z][a-z0-9]{1,15}$/.test(loginId)) {
@@ -602,7 +604,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           id: loginId,
           name: input.name.trim(),
           role,
-          phone: input.phone.trim(),
+          phone: phoneShow(digits),
           pin,
           area: input.area.trim() || "Surat",
           title: role === "admin" ? "Admin" : role === "user" ? "Customer" : "Sales",
@@ -620,22 +622,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
         const target = people.find((item) => item.id === id);
         if (!target) return "That person is not on the team.";
         if (patch.phone) {
-          const digits = phoneDigits(patch.phone);
-          if (digits.length < 10) return "Enter a 10-digit phone.";
-          const clash = people.find(
-            (item) => item.id !== id && phoneDigits(item.phone).slice(-10) === digits.slice(-10),
-          );
+          const digits = phoneTen(patch.phone);
+          if (!digits) return "Enter a 10-digit phone.";
+          const clash = people.find((item) => item.id !== id && phoneTen(item.phone) === digits);
           if (clash) return "That phone already has a login.";
         }
-        if (patch.pin && !/^\d{4}$/.test(patch.pin.trim())) return "PIN must be 4 digits.";
+        if (patch.pin && !pinFour(patch.pin)) return "PIN must be 4 digits.";
         if (patch.role === "super" && who.role !== "super") return "Only the super admin can make another super admin.";
         const next: Person = {
           ...target,
           name: patch.name?.trim() || target.name,
-          phone: patch.phone?.trim() || target.phone,
+          phone: patch.phone ? phoneShow(patch.phone) : target.phone,
           area: patch.area?.trim() || target.area,
           role: patch.role ?? target.role,
-          pin: patch.pin?.trim() || target.pin,
+          pin: (patch.pin ? pinFour(patch.pin) : null) || target.pin,
           title: (patch.role ?? target.role) === "admin" ? "Admin" : (patch.role ?? target.role) === "user" ? "Customer" : target.role === "super" ? "Super admin" : "Sales",
           perms: patch.perms === null ? undefined : patch.perms ?? target.perms,
           permInherit:
@@ -717,11 +717,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
           if (!input.draft?.shop.trim() || !input.draft.name.trim()) {
             return { error: "Add the customer this order is for." };
           }
+          const draftPhone = input.draft.phone.trim() ? phoneTen(input.draft.phone) : "";
+          if (input.draft.phone.trim() && !draftPhone) {
+            return { error: "Enter a 10-digit phone for this customer." };
+          }
           const created: Customer = {
             id: uid("k"),
             shop: input.draft.shop.trim(),
             name: input.draft.name.trim(),
-            phone: input.draft.phone.trim(),
+            phone: draftPhone ? phoneShow(draftPhone) : "",
             area: input.draft.area.trim() || input.place.trim(),
             lat: input.lat,
             lng: input.lng,

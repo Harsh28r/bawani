@@ -2,7 +2,7 @@
   "expo": {
     "name": "Bhavani",
     "slug": "sutra",
-    "version": "1.2.4",
+    "version": "1.2.7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -10,7 +10,7 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 124,
+      "versionCode": 127,
       "package": "com.sutra.sales",
       "usesCleartextTraffic": true,
       "adaptiveIcon": {
@@ -43,7 +43,14 @@
           ]
         }
       ],
-      "expo-audio"
+      "expo-audio",
+      [
+        "expo-notifications",
+        {
+          "color": "#7a1f3f",
+          "defaultChannel": "orders"
+        }
+      ]
     ]
   }
 }

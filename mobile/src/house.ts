@@ -66,12 +66,36 @@ export function houseOrigin() {
   return deskLan;
 }
 
+/** Indian mobile: 10 digits, with spaces, dashes, +91, 91, or a leading 0. */
+export function phoneTen(phone: string) {
+  let digits = phone.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  else if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  else if (digits.length === 13 && digits.startsWith("091")) digits = digits.slice(3);
+  if (!/^[6-9]\d{9}$/.test(digits)) return null;
+  return digits;
+}
+
+export function phoneShow(phone: string) {
+  const ten = phoneTen(phone);
+  if (!ten) return phone.trim();
+  return `${ten.slice(0, 5)} ${ten.slice(5)}`;
+}
+
+export function pinFour(pin: string) {
+  const digits = pin.replace(/\D/g, "");
+  return /^\d{4}$/.test(digits) ? digits : null;
+}
+
 export async function checkLogin(phone: string, pin: string) {
+  const digits = phoneTen(phone);
+  const code = pinFour(pin);
+  if (!digits || !code) return null;
   try {
     const response = await fetch(`${houseOrigin()}/api/logins`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone, pin }),
+      body: JSON.stringify({ phone: digits, pin: code }),
     });
     if (!response.ok) return null;
     const body = (await response.json()) as {
@@ -89,7 +113,7 @@ export async function checkLogin(phone: string, pin: string) {
   }
 }
 
-export const APP_VERSION = "1.2.4";
+export const APP_VERSION = "1.2.7";
 
 export type AppRelease = { version: string; apk: string };
 
@@ -165,6 +189,8 @@ export type HouseSection = {
   title: string;
   collectionId: string;
   trending?: boolean;
+  font?: "serif" | "italic" | "sans" | "display";
+  color?: string;
 };
 
 export const fallbackSections: HouseSection[] = [
@@ -202,7 +228,14 @@ export async function loadHouse() {
       const sections = Array.isArray(body.sections)
         ? body.sections
             .filter((item) => item.title && item.collectionId)
-            .map((item) => ({ id: item.id, title: item.title, collectionId: item.collectionId, trending: item.trending === true }))
+            .map((item) => ({
+              id: item.id,
+              title: item.title,
+              collectionId: item.collectionId,
+              trending: item.trending === true,
+              font: item.font,
+              color: item.color,
+            }))
             .slice(0, 8)
         : [];
       return { pieces: body.pieces, categories, sections: sections.length > 0 ? sections : fallbackSections, origin };

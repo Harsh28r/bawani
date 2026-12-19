@@ -351,7 +351,12 @@ export function Showroom() {
                     </label>
                     <label className="field">
                       <span>Phone</span>
-                      <input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="98250 11021" />
+                      <input
+                        value={phone}
+                        inputMode="tel"
+                        onChange={(event) => setPhone(event.target.value.replace(/[^\d\s+\-()]/g, ""))}
+                        placeholder="98250 11021"
+                      />
                     </label>
                   </>
                 ) : null}
