@@ -7,13 +7,12 @@ import { ago, can, coord, inr, isFieldRole, lineTotal, statusLabel } from "@/lib
 import { SURAT } from "@/lib/live";
 import { useHouse } from "@/lib/store";
 import { useLivePings } from "@/lib/use-live";
-import type { Kind, Order } from "@/lib/types";
+import type { Order } from "@/lib/types";
 
 export function Showroom() {
   const house = useHouse();
   const { pings } = useLivePings();
   const { session, collections, products, customers, people, tray, gps, gpsError } = house;
-  const [kind, setKind] = useState<Kind | "all">("all");
   const [activeId, setActiveId] = useState<string | null>(null);
   const [writer, setWriter] = useState(false);
   const [bill, setBill] = useState<Order | null>(null);
@@ -29,7 +28,7 @@ export function Showroom() {
   const [lat, setLat] = useState(SURAT.lat);
   const [lng, setLng] = useState(SURAT.lng);
 
-  const visible = collections.filter((collection) => kind === "all" || collection.kind === kind);
+  const visible = collections.filter((collection) => collection.kind === "saree");
   const active = visible.find((collection) => collection.id === activeId) ?? visible[0];
   const pieces = products.filter((product) => product.collectionId === active?.id);
   const salesPeople = people.filter((person) => person.role === "sales");
@@ -163,29 +162,7 @@ export function Showroom() {
           <p className="live-line">You are previewing the counter the sales team shows a customer.</p>
         )}
       </header>
-      <p className="rail-label">Start with sarees or dresses</p>
-      <div className="filters">
-        {(
-          [
-            ["all", "All"],
-            ["saree", "Sarees"],
-            ["dress", "Dresses"],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            className={kind === value ? "chip on" : "chip"}
-            onClick={() => {
-              setKind(value);
-              setActiveId(null);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <p className="rail-label">Then pick the category</p>
+      <p className="rail-label">Pick the saree category</p>
       <div className="film">
         {visible.map((collection) => (
           <button
@@ -262,7 +239,7 @@ export function Showroom() {
         <aside className="tray">
           <p className="eyebrow">On the counter</p>
           {counter.length === 0 ? (
-            <p className="empty">Nothing yet. Tap a saree or a dress to put it in front of the customer.</p>
+            <p className="empty">Nothing yet. Tap a saree to put it in front of the customer.</p>
           ) : (
             <ul>
               {counter.map((line) => (

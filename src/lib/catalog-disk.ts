@@ -3,9 +3,10 @@ import path from "path";
 import { put } from "@vercel/blob";
 import { houseDb } from "./mongo";
 import { s3Ready, uploadCloth } from "./s3";
+import { readCategories } from "./category-disk";
 import { seedPieces, type SeedPiece } from "./photo-seed";
 
-type Disk = { added: SeedPiece[]; photos: Record<string, string | string[]>; held: string[] };
+type Disk = { added: SeedPiece[]; pieces: SeedPiece[]; photos: Record<string, string | string[]>; held: string[] };
 type CatalogDoc = Disk & { _id: string };
 
 const storePath = path.join(process.cwd(), "data", "catalog-uploads.json");
@@ -15,11 +16,12 @@ function fileStore(): Disk {
     const parsed = JSON.parse(fs.readFileSync(storePath, "utf8")) as Partial<Disk>;
     return {
       added: Array.isArray(parsed.added) ? parsed.added : [],
+      pieces: [],
       photos: parsed.photos && typeof parsed.photos === "object" ? parsed.photos : {},
       held: [],
     };
   } catch {
-    return { added: [], photos: {}, held: [] };
+    return { added: [], pieces: [], photos: {}, held: [] };
   }
 }
 
@@ -41,6 +43,7 @@ async function readStore(): Promise<Disk> {
   }
   return {
     added: Array.isArray(doc?.added) ? doc.added : [],
+    pieces: Array.isArray(doc?.pieces) ? doc.pieces : [],
     photos: doc?.photos && typeof doc.photos === "object" ? doc.photos : {},
     held: Array.isArray(doc?.held) ? doc.held.filter((id) => typeof id === "string" && id) : [],
   };
@@ -48,7 +51,39 @@ async function readStore(): Promise<Disk> {
 
 async function writeStore(store: Disk) {
   const catalog = await catalogCollection();
-  await catalog.updateOne({ _id: "store" }, { $set: { added: store.added, photos: store.photos } }, { upsert: true });
+  await catalog.updateOne(
+    { _id: "store" },
+    { $set: { added: store.added, pieces: store.pieces, photos: store.photos } },
+    { upsert: true },
+  );
+}
+
+function sareePiece(piece: SeedPiece): SeedPiece {
+  return { ...piece, kind: "saree", brand: piece.brand || "Bawani" };
+}
+
+async function ensureGalleryCatalog(store: Disk) {
+  const photosOf = (piece: SeedPiece) => {
+    const photos = asList(store.photos[piece.id], piece.photos?.length ? piece.photos : [piece.photo]);
+    return { ...sareePiece(piece), photos, photo: photos[0] ?? piece.photo };
+  };
+  const names = new Map((await readCategories()).map((item) => [item.id, item.name]));
+  const uploaded = store.added.filter((piece) => piece.kind !== "dress").map(photosOf);
+  const seeded = seedPieces.map(photosOf);
+  const seen = new Set<string>();
+  const pieces: SeedPiece[] = [];
+  for (const piece of [...uploaded, ...seeded, ...store.pieces.map(photosOf)]) {
+    if (!piece.id || seen.has(piece.id) || piece.kind === "dress") continue;
+    seen.add(piece.id);
+    pieces.push({ ...piece, collectionName: names.get(piece.collectionId) ?? piece.collectionName });
+  }
+  const same =
+    store.pieces.length === pieces.length &&
+    store.pieces.every((piece, index) => piece.id === pieces[index]?.id && piece.collectionName === pieces[index]?.collectionName && piece.photo === pieces[index]?.photo);
+  store.pieces = pieces;
+  store.added = store.added.filter((piece) => piece.kind !== "dress");
+  if (!same) await writeStore(store);
+  return store;
 }
 
 function asList(value: string | string[] | undefined, fallback: string[]) {
@@ -75,13 +110,11 @@ async function savePhotoBlob(dataUrl: string) {
 }
 
 export async function readCatalog() {
-  const store = await readStore();
-  const apply = (piece: SeedPiece) => {
-    const photos = asList(store.photos[piece.id], piece.photos?.length ? piece.photos : [piece.photo]);
-    return { ...piece, photos, photo: photos[0] ?? piece.photo };
-  };
+  const store = await ensureGalleryCatalog(await readStore());
   const held = new Set(store.held);
-  return [...store.added.map(apply), ...seedPieces.map(apply)].map((piece) => ({ ...piece, held: held.has(piece.id) }));
+  return store.pieces
+    .filter((piece) => piece.kind === "saree")
+    .map((piece) => ({ ...piece, held: held.has(piece.id) }));
 }
 
 export async function setPieceHold(id: string, held: boolean) {
@@ -107,9 +140,11 @@ export async function saveCatalogPhoto(input: {
   photos: string[];
   append?: boolean;
 }) {
-  const store = await readStore();
+  const store = await ensureGalleryCatalog(await readStore());
   const known =
-    seedPieces.some((piece) => piece.id === input.id) || store.added.some((piece) => piece.id === input.id);
+    seedPieces.some((piece) => piece.id === input.id) ||
+    store.added.some((piece) => piece.id === input.id) ||
+    store.pieces.some((piece) => piece.id === input.id);
   const id = known && input.id ? input.id : `u${Date.now().toString(36)}`;
   const written: string[] = [];
   for (const item of input.photos) {
@@ -122,9 +157,9 @@ export async function saveCatalogPhoto(input: {
     id,
     collectionId: input.collectionId,
     collectionName: input.collectionName,
-    kind: input.kind === "dress" ? "dress" : "saree",
+    kind: "saree",
     name: input.name.trim(),
-    brand: input.kind === "dress" ? "" : "Bawani",
+    brand: "Bawani",
     fabric: input.fabric.trim() || "Silk",
     price: input.price,
     mrp: input.mrp,
@@ -137,6 +172,9 @@ export async function saveCatalogPhoto(input: {
     if (index >= 0) store.added[index] = piece;
     else store.added.unshift(piece);
   }
+  const galleryAt = store.pieces.findIndex((item) => item.id === id);
+  if (galleryAt >= 0) store.pieces[galleryAt] = piece;
+  else store.pieces.unshift(piece);
   await writeStore(store);
   return piece;
 }

@@ -63,7 +63,7 @@ export function CollectionDesk({ id }: { id: string }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (photos.length === 0) {
-      setError("Add at least one photo. A dress can have several.");
+      setError("Add at least one photo. A saree can have several.");
       return;
     }
     const cloth = choices.find((item) => item.id === preset) ?? choices[0];
@@ -183,7 +183,7 @@ export function CollectionDesk({ id }: { id: string }) {
       <header className="page-head split-head">
         <div>
           <p className="eyebrow">
-            {collection.kind === "saree" ? "Sarees" : "Dresses"} · uploaded by {collection.by}
+            Sarees · uploaded by {collection.by}
           </p>
           <h1>{collection.name}</h1>
           <p className="lede">{collection.story}</p>

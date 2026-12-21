@@ -11,6 +11,11 @@ export const retiredCategoryNames = new Set([
   "Anarkali Floor",
   "Slip Dresses",
   "Evening Dresses",
+  "Kurtis",
+  "Gowns",
+  "Evening Wear",
+  "Ready to Wear",
+  "Casual Wear",
 ]);
 
 export const shopCategories: Collection[] = [
@@ -27,9 +32,4 @@ export const shopCategories: Collection[] = [
   { id: "c15", name: "Georgette", kind: "saree", note: "Georgette", story: "Georgette sarees.", pattern: "drape", ground: "#7a2e4a", ink: "#f0d0a0", accent: "#f8efe4", by: "Ananya Shah" },
   { id: "c16", name: "Organza", kind: "saree", note: "Organza", story: "Tissue and organza sarees.", pattern: "organza", ground: "#243044", ink: "#e7d7b1", accent: "#f7f1e6", by: "Rohan Mehta" },
   { id: "c17", name: "Designer Printed", kind: "saree", note: "Prints", story: "Printed sarees.", pattern: "booti", ground: "#1d3f78", ink: "#f4e1a8", accent: "#f7efe2", by: "Rohan Mehta" },
-  { id: "c7", name: "Kurtis", kind: "dress", note: "Kurtis", story: "Kurtis for the daily rail.", pattern: "stripe", ground: "#2c2628", ink: "#e6d2c4", accent: "#c4a48a", by: "Ananya Shah" },
-  { id: "c8", name: "Gowns", kind: "dress", note: "Gowns", story: "Floor gowns.", pattern: "drape", ground: "#5c2038", ink: "#f0d5b0", accent: "#f8efe4", by: "Ananya Shah" },
-  { id: "c9", name: "Evening Wear", kind: "dress", note: "Evening", story: "Evening dresses.", pattern: "drape", ground: "#1c1a1b", ink: "#e7e1d8", accent: "#f7f1e7", by: "Ananya Shah" },
-  { id: "c10", name: "Ready to Wear", kind: "dress", note: "Ready", story: "Ready-to-wear pieces.", pattern: "drape", ground: "#4a1830", ink: "#f0d5b0", accent: "#f8efe4", by: "Rohan Mehta" },
-  { id: "c18", name: "Casual Wear", kind: "dress", note: "Casual", story: "Easy pieces for a casual visit.", pattern: "stripe", ground: "#d8c7b0", ink: "#5c4636", accent: "#fffaf2", by: "Rohan Mehta" },
 ];

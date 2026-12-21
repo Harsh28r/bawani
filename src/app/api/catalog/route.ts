@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       id: body.id,
       collectionId: body.collectionId || "c1",
       collectionName: body.collectionName || "House",
-      kind: body.kind === "dress" ? "dress" : "saree",
+      kind: "saree",
       name: body.name,
       fabric: body.fabric || "Silk",
       price: Number(body.price),

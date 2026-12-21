@@ -1,4 +1,5 @@
 import { houseDb } from "./mongo";
+import { shopCategories } from "./shop-categories";
 import { sectionColors, sectionFonts, type SectionFont } from "./section-style";
 
 export { sectionColors, sectionFonts, type SectionFont };
@@ -40,7 +41,13 @@ function clean(input: unknown): HomeSection[] {
     const first = rows.find((item) => /trend/i.test(item.title)) ?? rows[0];
     if (first) first.trending = true;
   }
-  return rows;
+  const sareeIds = new Set(shopCategories.filter((item) => item.kind === "saree").map((item) => item.id));
+  const dressHome: Record<string, string> = { c7: "c12", c8: "c11", c9: "c5", c10: "c6", c18: "c3" };
+  return rows.map((row) => {
+    if (sareeIds.has(row.collectionId)) return row;
+    const next = dressHome[row.collectionId];
+    return next ? { ...row, collectionId: next } : row;
+  });
 }
 
 export async function readSections(): Promise<HomeSection[]> {
@@ -50,7 +57,10 @@ export async function readSections(): Promise<HomeSection[]> {
     await home.updateOne({ _id: "sections" }, { $setOnInsert: { items: defaultSections } }, { upsert: true });
     return defaultSections;
   }
-  return clean(doc.items);
+  const items = clean(doc.items);
+  const changed = items.some((item, index) => item.collectionId !== doc.items?.[index]?.collectionId);
+  if (changed) await home.updateOne({ _id: "sections" }, { $set: { items } });
+  return items;
 }
 
 export async function saveSections(input: unknown): Promise<HomeSection[]> {

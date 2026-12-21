@@ -6,10 +6,6 @@ type CategoryDoc = Collection & { _id: string; at: number };
 
 const seedCategories = shopCategories;
 
-function asKind(value: unknown): Kind {
-  return value === "dress" ? "dress" : "saree";
-}
-
 function asPattern(value: unknown, fallback: Pattern): Pattern {
   const allowed: Pattern[] = ["zari", "temple", "ikat", "check", "organza", "booti", "drape", "stripe"];
   return allowed.includes(value as Pattern) ? (value as Pattern) : fallback;
@@ -26,7 +22,8 @@ export async function readCategories(): Promise<Collection[]> {
   const pending = seedCategories.filter((item) => {
     const doc = byId.get(item.id);
     if (!doc) return true;
-    return doc.at === 0 && (doc.name !== item.name || retiredCategoryNames.has(doc.name));
+    if (retiredCategoryNames.has(doc.name)) return true;
+    return doc.at === 0 && doc.name !== item.name;
   });
   if (pending.length > 0) {
     await Promise.all(
@@ -35,14 +32,17 @@ export async function readCategories(): Promise<Collection[]> {
       ),
     );
   }
-  const all = pending.length > 0 ? await collection.find({}).toArray() : docs;
+  await collection.deleteMany({ $or: [{ kind: "dress" }, { _id: { $in: ["c7", "c8", "c9", "c10", "c18"] } }] });
+  const all = await collection.find({}).toArray();
   const custom = all.filter((item) => item.at > 0).sort((a, b) => b.at - a.at);
   const customIds = new Set(custom.map((item) => item._id));
   const seeded = seedCategories
     .filter((item) => !customIds.has(item.id))
     .map((item) => all.find((doc) => doc._id === item.id))
     .filter((item): item is CategoryDoc => Boolean(item));
-  return [...custom, ...seeded].map(({ _id: _ignored, at: _at, ...category }) => category);
+  return [...custom, ...seeded]
+    .filter((item) => item.kind === "saree")
+    .map(({ _id: _ignored, at: _at, ...category }) => category);
 }
 
 export async function saveCategory(input: Partial<Collection> & { name?: string; kind?: Kind }): Promise<Collection> {
@@ -53,7 +53,7 @@ export async function saveCategory(input: Partial<Collection> & { name?: string;
   const category: Collection = {
     id,
     name,
-    kind: asKind(input.kind ?? seed?.kind),
+    kind: "saree",
     note: input.note?.trim() || seed?.note || "",
     story: input.story?.trim() || seed?.story || "",
     pattern: asPattern(input.pattern, seed?.pattern ?? "zari"),

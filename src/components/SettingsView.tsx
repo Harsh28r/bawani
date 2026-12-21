@@ -121,7 +121,7 @@ function HomeSections({ collections }: { collections: { id: string; name: string
                 >
                   {collections.map((collection) => (
                     <option key={collection.id} value={collection.id}>
-                      {collection.kind === "saree" ? "Sarees" : "Dresses"} · {collection.name}
+                      {collection.name}
                     </option>
                   ))}
                 </select>
@@ -328,7 +328,7 @@ export function SettingsView() {
               <select value={collectionId || collections[0]?.id || ""} onChange={(event) => setCollectionId(event.target.value)}>
                 {collections.map((collection) => (
                   <option key={collection.id} value={collection.id}>
-                    {collection.kind === "saree" ? "Sarees" : "Dresses"} · {collection.name}
+                    {collection.name}
                   </option>
                 ))}
               </select>

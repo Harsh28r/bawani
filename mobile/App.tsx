@@ -10,6 +10,8 @@ import {
   BackHandler,
   AppState,
   FlatList,
+  Keyboard,
+  KeyboardAvoidingView,
   Linking,
   PanResponder,
   Image,
@@ -76,6 +78,19 @@ type PastOrder = {
 };
 
 const orderBook = new Map<string, PastOrder[]>();
+
+function useKeyboardUp() {
+  const [up, setUp] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", () => setUp(true));
+    const hide = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide", () => setUp(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return up;
+}
 
 function areaLine(spot: { district?: string | null; city?: string | null; subregion?: string | null; region?: string | null }) {
   return [spot.district, spot.city || spot.subregion, spot.region]
@@ -149,6 +164,7 @@ function localLibrary(): Shot[] {
 
 export default function App() {
   const { width, height } = useWindowDimensions();
+  const keyboardUp = useKeyboardUp();
   const [person, setPerson] = useState<Rep | null>(null);
   const [sessionPin, setSessionPin] = useState("");
   const [sessionReady, setSessionReady] = useState(false);
@@ -458,7 +474,7 @@ export default function App() {
         }
       }
       setHomeSections(house.sections ?? fallbackSections);
-      setRemoteCategories(house.categories);
+      setRemoteCategories(house.categories.filter((item) => item.kind === "saree"));
       const origin = house.origin;
       const shotOf = (photo: string) => {
         const url = photo.startsWith("http") ? photo : `${origin}${photo}`;
@@ -466,7 +482,7 @@ export default function App() {
       };
       const categoryName = (id: string, fallback: string) => house.categories.find((item) => item.id === id)?.name || fallback;
       setLibrary(
-        remote.map((item) => {
+        remote.filter((item) => item.kind === "saree").map((item) => {
           const photos = (item.photos?.length ? item.photos : [item.photo]).map(shotOf);
           return {
             id: item.id,
@@ -539,9 +555,12 @@ export default function App() {
   const count = lines.reduce((sum, line) => sum + line.qty, 0);
   const wishCount = Object.keys(wish).length;
   const wished = shelf.filter((item) => wish[item.id]);
-  const tile = (width - 48) / 2;
-  const thumb = Math.floor((width - 32 - 18) / 4);
-  const hero = Math.min(Math.round(width * 1.05), Math.round(height * 0.5));
+  const tablet = width >= 700;
+  const cols = width >= 1024 ? 4 : tablet ? 3 : 2;
+  const side = tablet ? 24 : 16;
+  const tile = Math.floor((width - side * 2 - 12 * (cols - 1)) / cols);
+  const thumb = Math.floor((width - 32 - 18) / (tablet ? 6 : 4));
+  const hero = Math.min(Math.round(width * (tablet ? 0.62 : 1.05)), Math.round(height * 0.5));
 
   function add(id: string) {
     const shot = shelf.find((item) => item.id === id);
@@ -565,15 +584,6 @@ export default function App() {
   function showSection(section: HouseSection) {
     setBannerId(section.id);
     setCollectionId(section.collectionId);
-    setOnHome(false);
-    setBandsOpen(false);
-    setQuery("");
-  }
-
-  function openKind(kind: Kind) {
-    setFilter(kind);
-    const first = shelf.find((item) => item.kind === kind);
-    if (first) setCollectionId(first.collectionId);
     setOnHome(false);
     setBandsOpen(false);
     setQuery("");
@@ -812,12 +822,13 @@ export default function App() {
         <View style={[styles.signBlob, styles.signBlobA]} pointerEvents="none" />
         <View style={[styles.signBlob, styles.signBlobB]} pointerEvents="none" />
         <View style={[styles.signBlob, styles.signBlobC]} pointerEvents="none" />
-        <ScrollView contentContainerStyle={styles.signScroll} keyboardShouldPersistTaps="handled">
+        <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+        <ScrollView contentContainerStyle={[styles.signScroll, width >= 700 && styles.signScrollTablet, keyboardUp && styles.signScrollKeypad]} keyboardShouldPersistTaps="handled">
           <Image source={appLogo} style={[styles.signLogo, { borderColor: "#f0c869" }]} />
-          <Text style={[styles.signKicker, { color: "#f0c869" }]}>Shree Bhavani Sari</Text>
-          <Text style={[styles.signHero, { color: "#fff" }]}>Bhavani</Text>
-          <Text style={[styles.signCopy, { color: "rgba(255,255,255,0.84)" }]}>Enter the mobile number registered with us, then your 4-digit PIN. Sales and customers open the shop. The desk team opens the floor.</Text>
-          <View style={styles.signCard}>
+          <Text style={[styles.signKicker, { color: "#f0c869" }, width >= 700 && styles.signCenter]}>Shree Bhavani Sari</Text>
+          <Text style={[styles.signHero, { color: "#fff" }, width >= 700 && styles.signCenter]}>Bhavani</Text>
+          <Text style={[styles.signCopy, { color: "rgba(255,255,255,0.84)" }, width >= 700 && styles.signCopyTablet]}>Enter the mobile number registered with us, then your 4-digit PIN. Sales and customers open the shop. The desk team opens the floor.</Text>
+          <View style={[styles.signCard, width >= 700 && styles.signCardTablet]}>
             <Text style={styles.signLabel}>Mobile number</Text>
             <View style={styles.signField}>
               <Ionicons name="call-outline" size={18} color="#7a1f3f" />
@@ -858,6 +869,7 @@ export default function App() {
             <Text style={[styles.signChip, styles.signChipLight]}>98765 00001 · 0001</Text>
           </View>
         </ScrollView>
+        </KeyboardAvoidingView>
       </LinearGradient>
     );
   }
@@ -979,7 +991,7 @@ export default function App() {
   if (page === "order") {
     const fullAddress = [address.trim(), place.trim(), city.trim(), postcode.trim() && `Pin ${postcode.trim()}`].filter(Boolean).join(", ");
     return (
-      <View style={styles.store}>
+      <KeyboardAvoidingView style={styles.store} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         <StatusBar style="dark" />
         <View style={styles.navyBar}>
           <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
@@ -1085,13 +1097,13 @@ export default function App() {
             <Text style={styles.signButtonText}>{person.role === "user" ? "Place my order" : "Place this order"}</Text>
           </Pressable>
         </ScrollView>
-      </View>
+      </KeyboardAvoidingView>
     );
   }
 
   if (page === "profile") {
     return (
-      <View style={styles.store}>
+      <KeyboardAvoidingView style={styles.store} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         <StatusBar style="dark" />
         <View style={styles.navyBar}>
           <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
@@ -1216,7 +1228,7 @@ export default function App() {
             <Text style={styles.signOutText}>Sign out</Text>
           </Pressable>
         </ScrollView>
-      </View>
+      </KeyboardAvoidingView>
     );
   }
 
@@ -1277,16 +1289,16 @@ export default function App() {
         </View>
         <FlatList
           style={styles.fill}
-          key="wishlist"
+          key={cols === 2 ? "wishlist" : `wishlist-${cols}`}
           data={wished}
           keyExtractor={(item) => item.id}
-          numColumns={2}
-          columnWrapperStyle={styles.gridRow}
+          numColumns={cols}
+          columnWrapperStyle={[styles.gridRow, tablet && styles.gridRowTablet]}
           contentContainerStyle={styles.grid}
           ListEmptyComponent={
             <View style={styles.wishEmpty}>
               <Text style={styles.wishEmptyTitle}>Nothing saved yet</Text>
-              <Text style={styles.wishEmptyCopy}>Tap the heart on a saree or a dress. It stays here for this visit.</Text>
+              <Text style={styles.wishEmptyCopy}>Tap the heart on a saree. It stays here for this visit.</Text>
               <Pressable style={[styles.addBtn, styles.wishGo]} onPress={() => setPage("gallery")}>
                 <Text style={styles.addBtnText}>Back to the shop</Text>
               </Pressable>
@@ -1403,7 +1415,7 @@ export default function App() {
             {others.length > 0 ? (
               <View>
                 <Text style={styles.moreLabel}>More in {shot.collectionName}</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dealRail}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.dealRail, tablet && styles.dealRailTablet]}>
                   {others.slice(0, 8).map((item) => (
                     <ClothCard
                       key={item.id}
@@ -1487,10 +1499,7 @@ export default function App() {
     );
   }
 
-  const deal = Math.floor((width - 32) / 2.15);
-  const sareeCover = shelf.find((item) => item.kind === "saree") ?? null;
-  const dressCover = shelf.find((item) => item.kind === "dress") ?? null;
-
+  const deal = Math.floor((width - 32) / (width >= 1024 ? 4.2 : width >= 700 ? 3.25 : 2.15));
   const sectionLook = (section: HouseSection) => {
     const font = section.font ?? "serif";
     return {
@@ -1509,17 +1518,20 @@ export default function App() {
       .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
     if (shots.length === 0) return null;
     const layout = index % 3;
-    const tileW = (width - 42) / 2;
+    const quadCols = width >= 1024 ? 4 : width >= 700 ? 3 : 2;
+    const quadPad = width >= 700 ? 24 : 16;
+    const quadGap = width >= 700 ? 12 : 10;
+    const tileW = (width - quadPad * 2 - quadGap * (quadCols - 1)) / quadCols;
     return (
       <View key={section.id}>
-        <View style={styles.titleRow}>
+        <View style={[styles.titleRow, tablet && styles.titleRowTablet]}>
           <View style={styles.titleRule} />
           <Text style={[styles.blockTitle, sectionLook(section)]}>{section.title}</Text>
           <View style={styles.titleRule} />
         </View>
         {layout === 0 ? (
           <>
-            <Pressable style={styles.banner} onPress={() => showSection(section)}>
+            <Pressable style={[styles.banner, width >= 700 && styles.bannerTablet]} onPress={() => showSection(section)}>
               <View style={[StyleSheet.absoluteFill, styles.photoWell]}>
                 <Image source={shots[0].source} resizeMode="contain" style={styles.photoFit} />
               </View>
@@ -1532,7 +1544,7 @@ export default function App() {
                 </View>
               </View>
             </Pressable>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dealRail}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.dealRail, tablet && styles.dealRailTablet]}>
               {shots.slice(0, 8).map((shot) => (
                 <ClothCard
                   key={shot.id}
@@ -1549,7 +1561,7 @@ export default function App() {
             </ScrollView>
           </>
         ) : layout === 2 && shots.length >= 3 ? (
-          <View style={styles.mosaic}>
+          <View style={[styles.mosaic, tablet && styles.mosaicTablet]}>
             <Pressable style={styles.mosaicBig} onPress={() => openShot(shots[0])}>
               <View style={[StyleSheet.absoluteFill, styles.photoWell]}>
                 <Image source={shots[0].source} resizeMode="contain" style={styles.photoFit} />
@@ -1568,8 +1580,8 @@ export default function App() {
             </View>
           </View>
         ) : (
-          <View style={styles.quad}>
-            {shots.slice(0, 4).map((shot) => (
+          <View style={[styles.quad, tablet && styles.quadTablet]}>
+            {shots.slice(0, quadCols * 2).map((shot) => (
               <Pressable key={shot.id} style={[styles.quadTile, { width: tileW, height: Math.round(tileW * 1.5) }]} onPress={() => openShot(shot)}>
                 <View style={[StyleSheet.absoluteFill, styles.photoWell, { bottom: 36 }]}>
                   <Image source={shot.source} resizeMode="contain" style={styles.photoFit} />
@@ -1602,12 +1614,12 @@ export default function App() {
     <View style={styles.store}>
       <StatusBar style="light" />
       <FlatList
-        key="gallery"
+        key={cols === 2 ? "gallery" : `gallery-${cols}`}
         data={gridData}
         keyExtractor={(item) => item.id}
-        numColumns={2}
-        columnWrapperStyle={gridData.length > 1 ? styles.gridRow : undefined}
-        contentContainerStyle={styles.grid}
+        numColumns={cols}
+        columnWrapperStyle={gridData.length > 1 ? [styles.gridRow, tablet && styles.gridRowTablet] : undefined}
+        contentContainerStyle={[styles.grid, keyboardUp && styles.gridKeypad]}
         keyboardShouldPersistTaps="handled"
         removeClippedSubviews
         maxToRenderPerBatch={6}
@@ -1662,27 +1674,11 @@ export default function App() {
               <Text style={styles.emptyAlbum}>Same Wi-Fi as the computer. Photos from the desk show here as soon as this phone reaches it.</Text>
             ) : null}
             {needle ? (
-              <Text style={styles.blockTitle}>SEARCH</Text>
+              <Text style={[styles.blockTitle, tablet && styles.blockTitleTablet]}>SEARCH</Text>
             ) : onHome ? (
               <>
-                <View style={styles.kindRow}>
-                  {[
-                    { label: "SAREES", kind: "saree" as const, cover: sareeCover, tint: "#f6e7d2" },
-                    { label: "DRESSES", kind: "dress" as const, cover: dressCover, tint: "#f4e3ec" },
-                  ].map((entry) => (
-                    <Pressable key={entry.kind} style={styles.kindCard} onPress={() => openKind(entry.kind)}>
-                      <View style={[styles.kindPhoto, { backgroundColor: entry.tint }]}>
-                        {entry.cover ? (
-                          <Image source={entry.cover.source} resizeMode="contain" style={styles.photoFit} />
-                        ) : null}
-                        <View style={styles.kindShade} />
-                        <Text style={styles.kindLabel}>{entry.label}</Text>
-                      </View>
-                    </Pressable>
-                  ))}
-                </View>
-                <Text style={styles.railLabel}>Categories</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.albums}>
+                <Text style={[styles.railLabel, tablet && styles.railLabelTablet]}>Saree categories</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.albums, tablet && styles.albumsTablet]}>
                   {albums.map((album, at) => {
                     const ring = ["#7a1f3f", "#b98d2f", "#3f6b4f", "#3d5a80", "#8a4b6b", "#b5651d"][at % 6];
                     return (
@@ -1753,7 +1749,7 @@ export default function App() {
               </>
               )
             ) : (
-              <View style={styles.titleRow}>
+              <View style={[styles.titleRow, tablet && styles.titleRowTablet]}>
                 <View style={styles.titleRule} />
                 <Text style={styles.blockTitle}>{activeAlbum?.name ?? "Cloth"}</Text>
                 <View style={styles.titleRule} />
@@ -1778,7 +1774,8 @@ export default function App() {
           )
         }
       />
-      <View style={styles.jewelTabs}>
+      {keyboardUp ? null : (
+      <View style={[styles.jewelTabs, tablet && styles.jewelTabsTablet]}>
         <Pressable
           style={styles.shopTab}
           onPress={() => {
@@ -1789,7 +1786,7 @@ export default function App() {
           }}
         >
           <Ionicons name={onHome && !needle ? "home" : "home-outline"} size={22} color={onHome && !needle ? "#f0c869" : "rgba(255,255,255,0.62)"} />
-          <Text style={[styles.jewelTabText, onHome && !needle && styles.jewelTabOn]}>Home</Text>
+          <Text style={[styles.jewelTabText, tablet && styles.jewelTabTextTablet, onHome && !needle && styles.jewelTabOn]}>Home</Text>
         </Pressable>
         <Pressable
           style={styles.shopTab}
@@ -1801,7 +1798,7 @@ export default function App() {
           }}
         >
           <Ionicons name={!onHome && !needle ? "grid" : "grid-outline"} size={20} color={!onHome && !needle ? "#f0c869" : "rgba(255,255,255,0.62)"} />
-          <Text style={[styles.jewelTabText, !onHome && !needle && styles.jewelTabOn]}>Collection</Text>
+          <Text style={[styles.jewelTabText, tablet && styles.jewelTabTextTablet, !onHome && !needle && styles.jewelTabOn]}>Collection</Text>
         </Pressable>
         <Pressable style={styles.shopTab} onPress={openCart}>
           <View>
@@ -1812,7 +1809,7 @@ export default function App() {
               </View>
             ) : null}
           </View>
-          <Text style={[styles.jewelTabText, count > 0 && styles.jewelTabOn]}>Bag</Text>
+          <Text style={[styles.jewelTabText, tablet && styles.jewelTabTextTablet, count > 0 && styles.jewelTabOn]}>Bag</Text>
         </Pressable>
         <Pressable
           style={styles.shopTab}
@@ -1824,13 +1821,14 @@ export default function App() {
           }}
         >
           <Ionicons name={bandFilter === "trending" ? "flame" : "flame-outline"} size={22} color={bandFilter === "trending" ? "#f0c869" : "rgba(255,255,255,0.62)"} />
-          <Text style={[styles.jewelTabText, bandFilter === "trending" && styles.jewelTabOn]}>Trending</Text>
+          <Text style={[styles.jewelTabText, tablet && styles.jewelTabTextTablet, bandFilter === "trending" && styles.jewelTabOn]}>Trending</Text>
         </Pressable>
         <Pressable style={styles.shopTab} onPress={() => setPage("profile")}>
           <Ionicons name="person-outline" size={22} color="rgba(255,255,255,0.62)" />
-          <Text style={styles.jewelTabText}>Account</Text>
+          <Text style={[styles.jewelTabText, tablet && styles.jewelTabTextTablet]}>Account</Text>
         </Pressable>
       </View>
+      )}
     </View>
   );
 }
@@ -1991,6 +1989,7 @@ function DeskHouse({
   onHold: (id: string, held: boolean) => void;
 }) {
   const { width } = useWindowDimensions();
+  const keyboardUp = useKeyboardUp();
   const [tab, setTab] = useState<DeskTab>("floor");
   const me = { role, perms };
   const deskTabs = DESK_TABS.filter((item) => {
@@ -2011,7 +2010,8 @@ function DeskHouse({
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   const seenOrders = useRef<Set<string> | null>(null);
   const pingSound = useAudioPlayer(orderBeep);
-  const cardWidth = (width - 18 * 2 - 10) / 2;
+  const deskCols = width >= 1024 ? 4 : width >= 700 ? 3 : 2;
+  const cardWidth = Math.floor((width - 18 * 2 - 10 * (deskCols - 1)) / deskCols);
 
   useEffect(() => {
     void readyOrderNotices();
@@ -2184,13 +2184,16 @@ function DeskHouse({
           <View key={item.id} style={{ width: cardWidth }}>
             <Pressable onPress={() => setPieceId(item.id)}>
               <View>
-                <Image source={item.source} style={styles.deskCover} resizeMode="cover" />
+                <Image source={item.source} style={[styles.deskCover, { height: Math.round(cardWidth * 1.25) }]} resizeMode="cover" />
                 {item.held ? (
                   <View style={styles.holdBadge}>
                     <Text style={styles.holdBadgeText}>On hold</Text>
                   </View>
                 ) : null}
               </View>
+              <Text style={styles.galleryCat} numberOfLines={1}>
+                {item.collectionName}
+              </Text>
               <Text style={styles.tileName} numberOfLines={1}>
                 {item.name}
               </Text>
@@ -2371,49 +2374,31 @@ function DeskHouse({
       </View>
     );
   } else if (tab === "collections") {
-    if (collection) {
-      const mine = library.filter((item) => item.collectionId === collection.id);
-      body = (
-        <View style={{ gap: 12 }}>
-          <Text style={styles.orderLede}>
-            {mine.length} {mine.length === 1 ? "piece" : "pieces"} · {collection.kind === "saree" ? "Sarees" : "Dresses"}
-          </Text>
-          {mine.length === 0 ? <Text style={styles.orderLede}>No cloth in this category yet.</Text> : clothGrid(mine)}
-        </View>
-      );
-    } else {
-      body = (
-        <View style={{ gap: 14 }}>
-          <Text style={styles.orderLede}>Tap a category. The same list is on the website under Collections.</Text>
-          {(["saree", "dress"] as const).map((kind) => {
-            const rows = categories.filter((item) => item.kind === kind);
-            if (rows.length === 0) return null;
-            return (
-              <View key={kind} style={{ gap: 10 }}>
-                <Text style={styles.signLabel}>{kind === "saree" ? "Sarees" : "Dresses"}</Text>
-                {rows.map((item) => {
-                  const mine = library.filter((shot) => shot.collectionId === item.id);
-                  const cover = mine[0];
-                  return (
-                    <Pressable key={item.id} style={styles.deskLink} onPress={() => setCollectionId(item.id)}>
-                      {cover ? <Image source={cover.source} style={styles.deskMini} resizeMode="cover" /> : <View style={styles.deskMini} />}
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.menuText}>{item.name}</Text>
-                        <Text style={styles.muted}>
-                          {mine.length} pieces
-                          {mine.some((shot) => shot.held) ? ` · ${mine.filter((shot) => shot.held).length} on hold` : ""}
-                        </Text>
-                      </View>
-                      <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
-                    </Pressable>
-                  );
-                })}
-              </View>
-            );
-          })}
-        </View>
-      );
-    }
+    const shown = collectionId ? library.filter((item) => item.collectionId === collectionId) : library;
+    body = (
+      <View style={{ gap: 14 }}>
+        <Text style={styles.orderLede}>All sarees, gallery view, with the catalogue name on each photo.</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
+          <Pressable style={[styles.galleryChip, !collectionId && styles.galleryChipOn]} onPress={() => setCollectionId(null)}>
+            <Text style={[styles.galleryChipText, !collectionId && styles.galleryChipTextOn]}>All · {library.length}</Text>
+          </Pressable>
+          {categories
+            .filter((item) => item.kind === "saree")
+            .map((item) => {
+              const mine = library.filter((shot) => shot.collectionId === item.id);
+              const on = collectionId === item.id;
+              return (
+                <Pressable key={item.id} style={[styles.galleryChip, on && styles.galleryChipOn]} onPress={() => setCollectionId(item.id)}>
+                  <Text style={[styles.galleryChipText, on && styles.galleryChipTextOn]}>
+                    {item.name} · {mine.length}
+                  </Text>
+                </Pressable>
+              );
+            })}
+        </ScrollView>
+        {shown.length === 0 ? <Text style={styles.orderLede}>No cloth in this catalogue yet.</Text> : clothGrid(shown)}
+      </View>
+    );
   } else if (tab === "orders" && !canRep(me, "orders")) {
     body = <Text style={styles.orderLede}>Orders are off for this login. Ask the super admin for the orders permission.</Text>;
   } else if (tab === "orders") {
@@ -2740,7 +2725,7 @@ function DeskHouse({
           </Pressable>
         </View>
       </LinearGradient>
-      <ScrollView style={styles.fill} contentContainerStyle={styles.deskPad}>
+      <ScrollView style={styles.fill} contentContainerStyle={[styles.deskPad, keyboardUp && styles.deskPadKeypad]} keyboardShouldPersistTaps="handled">
         {pings.length > 0 && canRep(me, "orders") ? (
           <View style={{ gap: 8, marginBottom: 12 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -2796,19 +2781,21 @@ function DeskHouse({
         ) : null}
         {body}
       </ScrollView>
-      <View style={styles.jewelTabs}>
+      {keyboardUp ? null : (
+      <View style={[styles.jewelTabs, width >= 700 && styles.jewelTabsTablet]}>
         {deskTabs.map((item) => {
           const on = tab === item.id && !drilled;
           return (
             <Pressable key={item.id} style={[styles.shopTab, on && styles.jewelTabLive]} onPress={() => go(item.id)}>
               <Ionicons name={on ? item.icon.replace("-outline", "") as keyof typeof Ionicons.glyphMap : item.icon} size={20} color={on ? "#f0c869" : "rgba(255,255,255,0.62)"} />
-              <Text style={[styles.jewelTabText, on && styles.jewelTabOn]} numberOfLines={1}>
+              <Text style={[styles.jewelTabText, width >= 700 && styles.jewelTabTextTablet, on && styles.jewelTabOn]} numberOfLines={1}>
                 {item.label}
               </Text>
             </Pressable>
           );
         })}
       </View>
+      )}
     </View>
   );
 }
@@ -3057,19 +3044,20 @@ function SkeletonCard({ tile }: { tile: number }) {
 
 function SkeletonBand({ tile }: { tile: number }) {
   const { width } = useWindowDimensions();
+  const tablet = width >= 700;
   return (
     <View>
-      <View style={styles.titleRow}>
+      <View style={[styles.titleRow, tablet && styles.titleRowTablet]}>
         <View style={styles.titleRule} />
         <View style={styles.skTitle} />
         <View style={styles.titleRule} />
       </View>
-      <View style={[styles.banner, { height: 180 }]}>
+      <View style={[styles.banner, tablet && styles.bannerTablet, { height: 180 }]}>
         <View style={styles.tileLoader}>
-          <ShimmerFill width={width - 36} />
+          <ShimmerFill width={width - (tablet ? 48 : 36)} />
         </View>
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dealRail}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.dealRail, tablet && styles.dealRailTablet]}>
         {[0, 1, 2, 3].map((index) => (
           <SkeletonCard key={index} tile={tile} />
         ))}
@@ -3199,6 +3187,11 @@ const styles = StyleSheet.create({
   signBlobB: { width: 200, height: 200, bottom: 120, left: -80, backgroundColor: "#b98d2f", opacity: 0.14 },
   signBlobC: { width: 140, height: 140, top: "38%", right: 30, backgroundColor: "#c98a4b", opacity: 0.1 },
   signScroll: { paddingTop: 56, paddingHorizontal: 22, paddingBottom: 40 },
+  signScrollTablet: { alignItems: "center", paddingHorizontal: 36 },
+  signScrollKeypad: { paddingBottom: 28, paddingTop: 24 },
+  signCardTablet: { width: "100%", maxWidth: 460 },
+  signCenter: { textAlign: "center", alignSelf: "center" },
+  signCopyTablet: { textAlign: "center", maxWidth: 460 },
   signLogo: { width: 96, height: 96, borderRadius: 28, marginBottom: 20, alignSelf: "center", borderWidth: 2, borderColor: "#eadfd0", backgroundColor: "#fff" },
   signKicker: { color: "#b98d2f", letterSpacing: 3, textTransform: "uppercase", fontSize: 11, fontWeight: "700" },
   signHero: { fontFamily: serif, fontStyle: "italic", color: "#7a1f3f", fontSize: 58, marginTop: 2 },
@@ -3309,6 +3302,7 @@ const styles = StyleSheet.create({
   deskThumb: { width: 132, height: 168, borderRadius: 14, backgroundColor: "#efe4da" },
   deskOrder: { backgroundColor: "#fff", borderRadius: 18, borderWidth: 1, borderColor: "#f0e6d6", padding: 14, gap: 4 },
   deskPad: { padding: 18, paddingBottom: 120, gap: 12 },
+  deskPadKeypad: { paddingBottom: 28 },
   deskLink: {
     backgroundColor: "#fff",
     borderRadius: 18,
@@ -3488,6 +3482,8 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   jewelTabText: { fontSize: 10, color: "rgba(255,255,255,0.62)", fontWeight: "600" },
+  jewelTabsTablet: { left: 28, right: 28, paddingTop: 10, paddingBottom: 10 },
+  jewelTabTextTablet: { fontSize: 13 },
   jewelTabOn: { color: "#f0c869", fontWeight: "800" },
   jewelTabLive: { backgroundColor: "rgba(240,200,105,0.14)", marginHorizontal: 2, borderRadius: 16, paddingVertical: 4 },
   navyBar: {
@@ -3559,6 +3555,7 @@ const styles = StyleSheet.create({
   },
   shopProfileText: { fontSize: 14, fontWeight: "700", color: "#111111" },
   titleRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 28, marginBottom: 14, paddingHorizontal: 18 },
+  titleRowTablet: { paddingHorizontal: 24 },
   titleRule: { flex: 1, height: 1, backgroundColor: "#e8c87a" },
   blockTitle: {
     textAlign: "center",
@@ -3568,12 +3565,16 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 0.6,
   },
+  blockTitleTablet: { paddingHorizontal: 24 },
   kindRow: { flexDirection: "row", gap: 12, paddingHorizontal: 18, marginTop: 18 },
+  kindRowTablet: { paddingHorizontal: 24, gap: 16 },
   kindCard: { flex: 1 },
   kindPhoto: { height: 180, borderRadius: 20, overflow: "hidden", backgroundColor: "#efe4da" },
+  kindPhotoTablet: { height: 240 },
   kindShade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 56, backgroundColor: "rgba(60,16,24,0.45)" },
   kindLabel: { position: "absolute", left: 10, right: 10, bottom: 14, textAlign: "center", fontSize: 14, fontWeight: "800", letterSpacing: 2.2, color: "#fff" },
   banner: { marginHorizontal: 18, height: 244, borderRadius: 24, overflow: "hidden", backgroundColor: "#4a1c18" },
+  bannerTablet: { height: 320, marginHorizontal: 24 },
   bannerScrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 110, backgroundColor: "rgba(40,12,16,0.38)" },
   bannerGlow: { position: "absolute", top: -70, right: -30, width: 210, height: 210, borderRadius: 105, backgroundColor: "rgba(233,196,106,0.28)" },
   bannerCopy: { position: "absolute", left: 16, right: 16, bottom: 16 },
@@ -3589,7 +3590,9 @@ const styles = StyleSheet.create({
   },
   shopNowText: { color: "#fff", fontSize: 13, fontWeight: "700" },
   dealRail: { paddingHorizontal: 16, gap: 12, paddingTop: 14 },
+  dealRailTablet: { paddingHorizontal: 24 },
   mosaic: { flexDirection: "row", gap: 10, paddingHorizontal: 16, height: 292 },
+  mosaicTablet: { paddingHorizontal: 24, height: 420, gap: 14 },
   mosaicBig: { flex: 1.15, borderRadius: 16, overflow: "hidden", backgroundColor: "#f6efe8" },
   mosaicSide: { flex: 1, gap: 10 },
   mosaicSmall: { flex: 1, borderRadius: 16, overflow: "hidden", backgroundColor: "#f6efe8" },
@@ -3605,6 +3608,7 @@ const styles = StyleSheet.create({
     textShadowRadius: 4,
   },
   quad: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingHorizontal: 16 },
+  quadTablet: { paddingHorizontal: 24, gap: 12 },
   quadTile: { borderRadius: 16, overflow: "hidden", backgroundColor: "#f6efe8" },
   quadChip: {
     position: "absolute",
@@ -3696,7 +3700,9 @@ const styles = StyleSheet.create({
   shopTabText: { fontSize: 11, color: "#8d736c" },
   sectionRail: { paddingHorizontal: 12, gap: 10, paddingTop: 10 },
   railLabel: { marginTop: 24, marginBottom: 4, paddingHorizontal: 18, color: "#7a1f3f", fontFamily: serif, fontSize: 20 },
+  railLabelTablet: { paddingHorizontal: 24 },
   albums: { paddingHorizontal: 18, gap: 14, paddingTop: 8, paddingBottom: 4 },
+  albumsTablet: { paddingHorizontal: 24 },
   album: { width: 64, height: 64, borderRadius: 32, overflow: "hidden", backgroundColor: "#f4efe6", borderWidth: 2, borderColor: "#eadfd0" },
   albumPhoto: { width: "100%", height: "100%" },
   albumOn: { borderWidth: 2, borderColor: "#111111" },
@@ -3704,7 +3710,9 @@ const styles = StyleSheet.create({
   emptyAlbum: { color: "#6d6258", paddingHorizontal: 20, paddingTop: 28, fontSize: 15 },
   albumNameOn: { color: "#16100d" },
   grid: { paddingBottom: 110, backgroundColor: "#f6f1eb" },
+  gridKeypad: { paddingBottom: 24 },
   gridRow: { gap: 12, paddingHorizontal: 16, marginTop: 12 },
+  gridRowTablet: { paddingHorizontal: 24 },
   dealCard: {
     backgroundColor: "#fff",
     borderRadius: 18,
@@ -3809,6 +3817,11 @@ const styles = StyleSheet.create({
   tileQtyNum: { color: "#fff", fontSize: 14, fontWeight: "800", minWidth: 16, textAlign: "center" },
   heartOn: { color: "#7a1f3f" },
   tileName: { color: "#33201f", fontSize: 13, fontWeight: "700", lineHeight: 17, paddingHorizontal: 2, paddingTop: 8, minHeight: 34 },
+  galleryCat: { color: "#7a1f3f", fontSize: 12, fontWeight: "700", paddingHorizontal: 2, paddingTop: 8 },
+  galleryChip: { backgroundColor: "#fff", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderColor: "#eadfd4" },
+  galleryChipOn: { backgroundColor: "#7a1f3f", borderColor: "#7a1f3f" },
+  galleryChipText: { color: "#5c463f", fontSize: 13, fontWeight: "700" },
+  galleryChipTextOn: { color: "#fff" },
   brandLine: { color: "#b98d2f", fontSize: 12, letterSpacing: 1.4, textTransform: "uppercase" },
   tilePrice: { color: "#e6d3ae", fontSize: 12, marginTop: 2 },
   muted: { color: "#6d6258" },

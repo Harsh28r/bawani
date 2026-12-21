@@ -179,7 +179,7 @@ function withPhotos(data: HouseData) {
     }
     if (product.photo || product.photos?.length) return product;
     const number = Number(product.id.replace(/^p/, ""));
-    if (!/^p\d+$/.test(product.id) || number < 1 || number > 30) return product;
+    if (!/^p\d+$/.test(product.id) || number < 1 || number > 70) return product;
     changed = true;
     const photo = `/cloth/${product.id}.jpg`;
     return { ...product, photo, photos: [photo] };
@@ -206,8 +206,19 @@ function withShopCategories(data: HouseData) {
     if (!found || retiredCategoryNames.has(found.name)) return shop;
     return found;
   });
-  const custom = data.collections.filter((item) => !shopIds.has(item.id));
+  const custom = data.collections.filter((item) => !shopIds.has(item.id) && item.kind === "saree");
   return { ...data, collections: [...custom, ...seeded] };
+}
+
+function withSareeHouse(data: HouseData) {
+  const shopped = withShopCategories(data);
+  const collections = shopped.collections.filter((item) => item.kind === "saree");
+  const ids = new Set(collections.map((item) => item.id));
+  const seed = createSeed();
+  const known = new Set(data.products.map((item) => item.id));
+  const merged = [...data.products, ...seed.products.filter((item) => !known.has(item.id))];
+  const products = merged.filter((item) => ids.has(item.collectionId));
+  return withPhotos({ ...shopped, collections, products });
 }
 
 function persist(data: HouseData) {
@@ -333,7 +344,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           next = createSeed();
         }
       }
-      next = withShopCategories(withPhotos(withPins(next)));
+      next = withSareeHouse(withPins(next));
       dataRef.current = next;
       setData(next);
       persist(next);
@@ -356,6 +367,64 @@ export function Providers({ children }: { children: React.ReactNode }) {
       setReady(true);
     }
   }, [applyRemotePeople]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let live = true;
+    const pullCatalog = () =>
+      fetch("/api/catalog", { cache: "no-store", headers: houseKeyHeaders() })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((payload: { pieces?: Array<{
+          id: string;
+          collectionId: string;
+          name: string;
+          fabric: string;
+          price: number;
+          mrp: number;
+          stock: number;
+          photo?: string;
+          photos?: string[];
+          kind?: string;
+        }>; categories?: Collection[] } | null) => {
+          if (!live || !payload?.pieces || !payload.categories) return;
+          const collections = payload.categories.filter((item) => item.kind === "saree");
+          const byId = new Map(collections.map((item) => [item.id, item]));
+          const products: Product[] = payload.pieces
+            .filter((piece) => piece.kind !== "dress" && byId.has(piece.collectionId))
+            .map((piece) => {
+              const collection = byId.get(piece.collectionId);
+              return {
+                id: piece.id,
+                collectionId: piece.collectionId,
+                name: piece.name,
+                fabric: piece.fabric,
+                sku: piece.id.toUpperCase(),
+                price: piece.price,
+                mrp: piece.mrp,
+                stock: piece.stock,
+                pattern: collection?.pattern ?? "zari",
+                ground: collection?.ground ?? "#6e1230",
+                ink: collection?.ink ?? "#f2d48a",
+                accent: collection?.accent ?? "#f8edd4",
+                photo: piece.photo,
+                photos: piece.photos?.length ? piece.photos : piece.photo ? [piece.photo] : [],
+              };
+            });
+          const next = { ...dataRef.current, collections, products };
+          dataRef.current = next;
+          setData(next);
+          persist(next);
+        })
+        .catch(() => {
+          /* keep the local catalog when the house is unreachable */
+        });
+    void pullCatalog();
+    const timer = window.setInterval(() => void pullCatalog(), 8000);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+    };
+  }, [ready]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -874,7 +943,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         });
       },
       resetHouse: () => {
-        const next = createSeed();
+        const next = withSareeHouse(createSeed());
         commit(next);
         setTray([]);
         setRemote({});

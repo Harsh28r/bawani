@@ -42,7 +42,7 @@ export default function Gate() {
             Sales and customers open the showroom. The desk team opens the floor.
           </p>
         </div>
-        <p className="gate-foot">Surat · sarees & dresses</p>
+        <p className="gate-foot">Surat · sarees</p>
       </section>
       <section className="gate-list">
         <h2>Welcome back</h2>
