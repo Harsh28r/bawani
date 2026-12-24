@@ -47,3 +47,7 @@ next-env.d.ts
 
 # bundled APK for in-app updates (deployed via vercel CLI, not git)
 public/apk/
+
+# Firebase admin key for push notifications
+firebase-service-account.json
+

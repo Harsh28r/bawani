@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { houseKeyOk } from "@/lib/house-key";
+import { readCatalog } from "@/lib/catalog-disk";
+import { notifyDeskOrder } from "@/lib/fcm";
 import { readFieldOrders, saveFieldOrder, updateFieldOrderStatus } from "@/lib/order-disk";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +27,20 @@ export async function GET(request: Request) {
   const denied = locked(request);
   if (denied) return denied;
   try {
-    return NextResponse.json({ orders: await readFieldOrders() }, { headers });
+    const [orders, pieces] = await Promise.all([readFieldOrders(), readCatalog()]);
+    const photos = new Map(pieces.map((piece) => [piece.id, piece.photo]));
+    return NextResponse.json(
+      {
+        orders: orders.map((order) => ({
+          ...order,
+          lines: (order.lines ?? []).map((line) => ({
+            ...line,
+            photo: line.photo || photos.get(line.id) || "",
+          })),
+        })),
+      },
+      { headers },
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not read the orders.";
     return NextResponse.json({ error: message }, { status: 503, headers });
@@ -45,7 +60,7 @@ export async function POST(request: Request) {
     pin?: string;
     place?: string;
     note?: string;
-    lines?: { id?: string; name?: string; qty?: number; price?: number }[];
+    lines?: { id?: string; name?: string; qty?: number; price?: number; photo?: string }[];
     total?: number;
     lat?: number;
     lng?: number;
@@ -61,6 +76,7 @@ export async function POST(request: Request) {
       name: line.name as string,
       qty: Number(line.qty),
       price: Number(line.price) || 0,
+      ...(line.photo?.trim() ? { photo: line.photo.trim() } : {}),
     }));
   if (!buyer || !address) {
     return NextResponse.json({ error: "Client name and address are required." }, { status: 400, headers });
@@ -85,6 +101,9 @@ export async function POST(request: Request) {
       lat: Number(body.lat) || 0,
       lng: Number(body.lng) || 0,
       status: body.status?.trim() || "placed",
+    });
+    void notifyDeskOrder(order).catch(() => {
+      /* the order is already saved */
     });
     return NextResponse.json({ order }, { headers });
   } catch (error) {

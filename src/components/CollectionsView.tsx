@@ -21,6 +21,10 @@ export function CollectionsView() {
   const [album, setAlbum] = useState("all");
 
   const sareeCollections = collections.filter((collection) => collection.kind === "saree");
+  const albumOrder = [
+    ...sareeCollections.filter((collection) => products.some((product) => product.collectionId === collection.id)),
+    ...sareeCollections.filter((collection) => !products.some((product) => product.collectionId === collection.id)),
+  ];
   const gallery = useMemo(() => {
     const rows = products.filter((product) => {
       const collection = sareeCollections.find((item) => item.id === product.collectionId);
@@ -85,7 +89,7 @@ export function CollectionsView() {
         <div>
           <p className="eyebrow">House catalog</p>
           <h1>Collections</h1>
-          <p className="lede">Every saree sits in the gallery with its catalogue name, the same way the phone shows the cloth.</p>
+          <p className="lede">Every saree in the house, grouped by category. Tap a photo to open that collection.</p>
         </div>
         {canUpload ? (
           <button type="button" className="btn primary" onClick={() => setOpen((value) => !value)}>
@@ -125,13 +129,13 @@ export function CollectionsView() {
         <button type="button" className={album === "all" ? "chip on" : "chip"} onClick={() => setAlbum("all")}>
           All · {products.filter((product) => sareeCollections.some((item) => item.id === product.collectionId)).length}
         </button>
-        {sareeCollections.map((collection) => {
+        {albumOrder.map((collection) => {
           const count = products.filter((product) => product.collectionId === collection.id).length;
           return (
             <button
               key={collection.id}
               type="button"
-              className={album === collection.id ? "chip on" : "chip"}
+              className={`${album === collection.id ? "chip on" : "chip"}${count === 0 ? " chip-empty" : ""}`}
               onClick={() => setAlbum(collection.id)}
             >
               {collection.name} · {count}
@@ -142,6 +146,13 @@ export function CollectionsView() {
       {album !== "all" ? (
         <p className="gallery-open">
           <Link href={`/collections/${album}`}>Open {sareeCollections.find((item) => item.id === album)?.name} to upload</Link>
+        </p>
+      ) : null}
+      {gallery.length === 0 ? (
+        <p className="empty gallery-empty">
+          {album === "all"
+            ? "No saree in the house yet. Open a collection and upload cloth."
+            : "No saree in this category yet. Open it to upload cloth."}
         </p>
       ) : null}
       <div className="house-gallery">

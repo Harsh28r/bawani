@@ -29,7 +29,12 @@ export function Showroom() {
   const [lng, setLng] = useState(SURAT.lng);
 
   const visible = collections.filter((collection) => collection.kind === "saree");
-  const active = visible.find((collection) => collection.id === activeId) ?? visible[0];
+  const stocked = visible.filter((collection) =>
+    products.some((product) => product.collectionId === collection.id),
+  );
+  const rail = [...stocked, ...visible.filter((collection) => !stocked.some((item) => item.id === collection.id))];
+  const active =
+    visible.find((collection) => collection.id === activeId) ?? stocked[0] ?? visible[0];
   const pieces = products.filter((product) => product.collectionId === active?.id);
   const salesPeople = people.filter((person) => person.role === "sales");
   const counter = useMemo(
@@ -164,34 +169,43 @@ export function Showroom() {
       </header>
       <p className="rail-label">Pick the saree category</p>
       <div className="film">
-        {visible.map((collection) => (
-          <button
-            key={collection.id}
-            type="button"
-            className={active?.id === collection.id ? "film-card on" : "film-card"}
-            onClick={() => setActiveId(collection.id)}
-          >
-            {products.find((product) => product.collectionId === collection.id && product.photo)?.photo ? (
-              <img
-                className="film-swatch"
-                alt=""
-                src={products.find((product) => product.collectionId === collection.id && product.photo)?.photo}
-              />
-            ) : (
-              <Fabric
-                pattern={collection.pattern}
-                ground={collection.ground}
-                ink={collection.ink}
-                accent={collection.accent}
-                className="film-swatch"
-              />
-            )}
-            <span>{collection.name}</span>
-          </button>
-        ))}
+        {rail.map((collection) => {
+          const count = products.filter((product) => product.collectionId === collection.id).length;
+          const cover = products.find((product) => product.collectionId === collection.id && product.photo)?.photo;
+          const on = active?.id === collection.id;
+          return (
+            <button
+              key={collection.id}
+              type="button"
+              className={`film-card${on ? " on" : ""}${count === 0 ? " empty-card" : ""}`}
+              onClick={() => setActiveId(collection.id)}
+            >
+              {cover ? (
+                <img className="film-swatch" alt="" src={cover} />
+              ) : (
+                <Fabric
+                  pattern={collection.pattern}
+                  ground={collection.ground}
+                  ink={collection.ink}
+                  accent={collection.accent}
+                  className="film-swatch"
+                />
+              )}
+              <span>{collection.name}</span>
+              <small>{count === 0 ? "Empty" : `${count} ${count === 1 ? "saree" : "sarees"}`}</small>
+            </button>
+          );
+        })}
       </div>
       <div className="room-body">
         <div className="piece-grid">
+          {pieces.length === 0 ? (
+            <p className="empty">
+              {session && isFieldRole(session.role)
+                ? "No saree in this category yet."
+                : "No saree in this category yet. Open Collections to upload cloth."}
+            </p>
+          ) : null}
           {pieces.map((product) => {
             const onCounter = tray.find((line) => line.productId === product.id)?.qty ?? 0;
             const soldOut = product.stock <= 0;
@@ -237,7 +251,10 @@ export function Showroom() {
           })}
         </div>
         <aside className="tray">
-          <p className="eyebrow">On the counter</p>
+          <div className="tray-head">
+            <p className="eyebrow">On the counter</p>
+            <strong>{counter.reduce((sum, line) => sum + line.qty, 0)}</strong>
+          </div>
           {counter.length === 0 ? (
             <p className="empty">Nothing yet. Tap a saree to put it in front of the customer.</p>
           ) : (

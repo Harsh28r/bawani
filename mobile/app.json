@@ -2,7 +2,7 @@
   "expo": {
     "name": "Bhavani",
     "slug": "sutra",
-    "version": "1.2.9",
+    "version": "1.2.13",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -10,8 +10,9 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 129,
-      "package": "com.sutra.sales",
+      "versionCode": 133,
+      "package": "com.bhavani.sales",
+      "googleServicesFile": "./google-services.json",
       "usesCleartextTraffic": true,
       "adaptiveIcon": {
         "backgroundColor": "#052443",

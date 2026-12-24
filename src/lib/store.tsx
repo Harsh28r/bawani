@@ -12,7 +12,6 @@ import {
 import type { FieldOrder } from "./field-order";
 import { nearestPlace } from "./live";
 import { createSeed } from "./seed";
-import { retiredCategoryNames, shopCategories } from "./shop-categories";
 import type {
   Collection,
   Customer,
@@ -32,10 +31,6 @@ import { phoneShow, phoneTen, pinFour } from "./login-seed";
 import { houseKeyHeaders } from "./house-key";
 import { freshRoute } from "./live";
 
-const STORAGE_KEY = "sutra-house-v1";
-const SESSION_KEY = "sutra-session";
-const SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
-
 type RemoteLogin = {
   id: string;
   name: string;
@@ -43,6 +38,19 @@ type RemoteLogin = {
   phone: string;
   area: string;
   perms?: string[];
+};
+
+type CatalogPiece = {
+  id: string;
+  collectionId: string;
+  name: string;
+  fabric: string;
+  price: number;
+  mrp: number;
+  stock: number;
+  photo?: string;
+  photos?: string[];
+  kind?: string;
 };
 
 function remoteRole(role: unknown, fallback: Role): Role {
@@ -56,28 +64,14 @@ function personTitle(role: Role) {
   return "Sales";
 }
 
-function readSession(): string | null {
+function wipeBrowserCopies() {
   try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    if (!raw.startsWith("{")) return raw;
-    const saved = JSON.parse(raw) as { id?: string; at?: number };
-    if (!saved.id || !saved.at || Date.now() - saved.at > SESSION_TTL) {
-      localStorage.removeItem(SESSION_KEY);
-      return null;
-    }
-    return saved.id;
+    localStorage.removeItem("sutra-house-v1");
+    localStorage.removeItem("sutra-session");
+    localStorage.removeItem("sutra-notices-cleared");
   } catch {
-    return null;
+    /* private mode can block storage */
   }
-}
-
-function writeSession(id: string | null) {
-  if (!id) {
-    localStorage.removeItem(SESSION_KEY);
-    return;
-  }
-  localStorage.setItem(SESSION_KEY, JSON.stringify({ id, at: Date.now() }));
 }
 
 const EMPTY: HouseData = {
@@ -87,6 +81,96 @@ const EMPTY: HouseData = {
   customers: [],
   orders: [],
 };
+
+const SEED_PEOPLE = createSeed().people;
+
+function personFromLogin(remote: RemoteLogin, rolePerms?: Partial<Record<Role, string[]>>, prev?: Person): Person {
+  const role = remoteRole(remote.role, prev?.role ?? "sales");
+  const inherit = !Array.isArray(remote.perms);
+  const pick = (inherit ? rolePerms?.[role] : remote.perms) as Permission[] | undefined;
+  const seeded = SEED_PEOPLE.find((item) => item.id === remote.id);
+  const area = remote.area?.trim() || prev?.area || seeded?.area || "Surat";
+  return {
+    id: remote.id,
+    name: remote.name?.trim() || prev?.name || remote.id,
+    role,
+    phone: remote.phone?.trim() || prev?.phone || "",
+    area,
+    title: personTitle(role),
+    pin: prev?.pin || "",
+    route: prev?.route?.length ? prev.route : seeded?.route?.length ? seeded.route : role === "sales" ? freshRoute(area) : [],
+    perms: pick,
+    permInherit: inherit,
+  };
+}
+
+function productsFromCatalog(pieces: CatalogPiece[], collections: Collection[]): Product[] {
+  const byId = new Map(collections.map((item) => [item.id, item]));
+  return pieces
+    .filter((piece) => piece.kind !== "dress" && byId.has(piece.collectionId))
+    .map((piece) => {
+      const collection = byId.get(piece.collectionId);
+      return {
+        id: piece.id,
+        collectionId: piece.collectionId,
+        name: piece.name,
+        fabric: piece.fabric,
+        sku: piece.id.toUpperCase(),
+        price: piece.price,
+        mrp: piece.mrp,
+        stock: piece.stock,
+        pattern: collection?.pattern ?? "zari",
+        ground: collection?.ground ?? "#6e1230",
+        ink: collection?.ink ?? "#f2d48a",
+        accent: collection?.accent ?? "#f8edd4",
+        photo: piece.photo,
+        photos: piece.photos?.length ? piece.photos : piece.photo ? [piece.photo] : [],
+      };
+    });
+}
+
+function ordersFromField(incoming: FieldOrder[], products: Product[], customers: Customer[]) {
+  const nextCustomers = [...customers];
+  const orders: Order[] = incoming.map((field) => {
+    const customerId = `kf-${field.id}`;
+    if (!nextCustomers.some((item) => item.id === customerId || item.shop === field.shop)) {
+      nextCustomers.unshift({
+        id: customerId,
+        shop: field.shop.trim() || field.buyer,
+        name: field.buyer,
+        phone: "",
+        area: field.place,
+        lat: field.lat || 0,
+        lng: field.lng || 0,
+      });
+    }
+    const customer = nextCustomers.find((item) => item.id === customerId) ?? nextCustomers.find((item) => item.shop === field.shop);
+    const lines: OrderLine[] = field.lines.map((line) => {
+      const product = products.find((item) => item.id === line.id) ?? products.find((item) => item.name === line.name);
+      return {
+        productId: product?.id ?? line.id,
+        name: line.name,
+        qty: line.qty,
+        price: line.price,
+        photo: product?.photo ?? line.photo,
+      };
+    });
+    return {
+      id: field.id,
+      code: field.code,
+      customerId: customer?.id ?? customerId,
+      salesId: field.salesId,
+      place: [field.pin ? `Pin ${field.pin}` : "", field.place, field.address].filter(Boolean).join(" · "),
+      lat: field.lat || 0,
+      lng: field.lng || 0,
+      lines,
+      status: (field.status as OrderStatus) ?? "placed",
+      note: field.note,
+      at: field.at,
+    };
+  });
+  return { orders, customers: nextCustomers };
+}
 
 export interface PlaceInput {
   customerId: string | null;
@@ -148,100 +232,6 @@ interface House {
 
 const HouseContext = createContext<House | null>(null);
 
-function isHouse(value: unknown): value is HouseData {
-  if (!value || typeof value !== "object") return false;
-  const data = value as HouseData;
-  return (
-    Array.isArray(data.people) &&
-    Array.isArray(data.collections) &&
-    Array.isArray(data.products) &&
-    Array.isArray(data.customers) &&
-    Array.isArray(data.orders)
-  );
-}
-
-function phoneDigits(phone: string) {
-  return phone.replace(/\D/g, "");
-}
-
-function withPhotos(data: HouseData) {
-  const extra: Record<string, string[]> = {
-    p19: ["/cloth/p19.jpg", "/cloth/p19b.jpg", "/cloth/p19c.jpg"],
-    p22: ["/cloth/p22.jpg", "/cloth/p22b.jpg", "/cloth/p22c.jpg"],
-    p25: ["/cloth/p25.jpg", "/cloth/p25b.jpg", "/cloth/p25c.jpg"],
-  };
-  let changed = false;
-  const products = data.products.map((product) => {
-    const angles = extra[product.id];
-    if (angles && (!product.photos || product.photos.length < 2)) {
-      changed = true;
-      return { ...product, photo: angles[0], photos: angles };
-    }
-    if (product.photo || product.photos?.length) return product;
-    const number = Number(product.id.replace(/^p/, ""));
-    if (!/^p\d+$/.test(product.id) || number < 1 || number > 70) return product;
-    changed = true;
-    const photo = `/cloth/${product.id}.jpg`;
-    return { ...product, photo, photos: [photo] };
-  });
-  return changed ? { ...data, products } : data;
-}
-
-function withPins(data: HouseData) {
-  let changed = false;
-  const people = data.people.map((person) => {
-    const fixed = person.id === "super" ? "0001" : person.id === "admin" ? "0002" : "";
-    const pin = fixed || (typeof person.pin === "string" && /^\d{4}$/.test(person.pin) ? person.pin : phoneDigits(person.phone).slice(-4).padStart(4, "0"));
-    if (person.pin === pin) return person;
-    changed = true;
-    return { ...person, pin };
-  });
-  return changed ? { ...data, people } : data;
-}
-
-function withShopCategories(data: HouseData) {
-  const shopIds = new Set(shopCategories.map((item) => item.id));
-  const seeded = shopCategories.map((shop) => {
-    const found = data.collections.find((item) => item.id === shop.id);
-    if (!found || retiredCategoryNames.has(found.name)) return shop;
-    return found;
-  });
-  const custom = data.collections.filter((item) => !shopIds.has(item.id) && item.kind === "saree");
-  return { ...data, collections: [...custom, ...seeded] };
-}
-
-function withSareeHouse(data: HouseData) {
-  const shopped = withShopCategories(data);
-  const collections = shopped.collections.filter((item) => item.kind === "saree");
-  const ids = new Set(collections.map((item) => item.id));
-  const seed = createSeed();
-  const known = new Set(data.products.map((item) => item.id));
-  const merged = [...data.products, ...seed.products.filter((item) => !known.has(item.id))];
-  const products = merged.filter((item) => ids.has(item.collectionId));
-  return withPhotos({ ...shopped, collections, products });
-}
-
-function persist(data: HouseData) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-  } catch {
-    const slim: HouseData = {
-      ...data,
-      products: data.products.map((product) => {
-        const copy = { ...product };
-        delete copy.photo;
-        delete copy.photos;
-        return copy;
-      }),
-    };
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
-    } catch {
-      /* keep the house in memory */
-    }
-  }
-}
-
 export function Providers({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<HouseData>(EMPTY);
   const [ready, setReady] = useState(false);
@@ -266,165 +256,113 @@ export function Providers({ children }: { children: React.ReactNode }) {
   sessionRef.current = session;
 
   const applyRemotePeople = useCallback(
-    (records: RemoteLogin[], rolePerms?: Partial<Record<Role, string[]>>) => {
-      if (rolePerms) setRolePerms(rolePerms as Partial<Record<Role, Permission[]>>);
+    (records: RemoteLogin[], nextRolePerms?: Partial<Record<Role, string[]>>) => {
+      if (nextRolePerms) setRolePerms(nextRolePerms as Partial<Record<Role, Permission[]>>);
       const current = dataRef.current;
       const people = [...current.people];
-      const merged: Person[] = [];
-      let changed = false;
       for (const remote of records) {
         if (!remote?.id) continue;
-        const remoteDigits = phoneTen(remote.phone ?? "");
         const index = people.findIndex(
           (person) =>
             person.id.toLowerCase() === remote.id.toLowerCase() ||
-            (remoteDigits !== null && phoneTen(person.phone) === remoteDigits),
+            (phoneTen(remote.phone ?? "") !== null && phoneTen(person.phone) === phoneTen(remote.phone ?? "")),
         );
-        const inherit = !Array.isArray(remote.perms);
-        const pick = (role: Role) =>
-          (inherit ? rolePerms?.[role] : remote.perms) as Permission[] | undefined;
-        if (index >= 0) {
-          const prev = people[index];
-          const role = remoteRole(remote.role, prev.role);
-          const next: Person = {
-            ...prev,
-            name: remote.name?.trim() || prev.name,
-            role,
-            phone: remote.phone?.trim() || prev.phone,
-            area: remote.area?.trim() || prev.area,
-            title: personTitle(role),
-            perms: pick(role),
-            permInherit: inherit,
-          };
-          if (JSON.stringify(next) !== JSON.stringify(prev)) {
-            people[index] = next;
-            changed = true;
-          }
-          merged.push(people[index]);
-        } else {
-          const role = remoteRole(remote.role, "sales");
-          const area = remote.area?.trim() || "Surat";
-          const person: Person = {
-            id: remote.id,
-            name: remote.name?.trim() || remote.id,
-            role,
-            phone: remote.phone?.trim() || "",
-            area,
-            title: personTitle(role),
-            pin: "",
-            route: role === "sales" ? freshRoute(area) : [],
-            perms: pick(role),
-            permInherit: inherit,
-          };
-          people.push(person);
-          changed = true;
-          merged.push(person);
-        }
+        const next = personFromLogin(remote, nextRolePerms, index >= 0 ? people[index] : undefined);
+        if (index >= 0) people[index] = next;
+        else people.push(next);
       }
-      if (changed) {
-        const nextData = { ...current, people };
-        dataRef.current = nextData;
-        setData(nextData);
-        persist(nextData);
-      }
-      return merged;
+      const nextData = { ...current, people };
+      dataRef.current = nextData;
+      setData(nextData);
+      return people;
     },
     [],
   );
 
-  useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      let next = createSeed();
-      if (raw) {
-        try {
-          const parsed: unknown = JSON.parse(raw);
-          if (isHouse(parsed)) next = parsed;
-        } catch {
-          next = createSeed();
-        }
-      }
-      next = withSareeHouse(withPins(next));
-      dataRef.current = next;
-      setData(next);
-      persist(next);
-      setSessionId(readSession());
-      const sync = () =>
-        fetch("/api/logins", { headers: houseKeyHeaders() })
-          .then((response) => (response.ok ? response.json() : null))
-          .then((payload: { people?: RemoteLogin[]; rolePerms?: Partial<Record<Role, string[]>> } | null) => {
-            if (payload?.people?.length) {
-              applyRemotePeople(payload.people, payload.rolePerms ?? {});
-            }
-          })
-          .catch(() => {
-            /* keep the local copy when the server is unreachable */
-          });
-      void sync();
-      const timer = window.setInterval(() => void sync(), 60000);
-      return () => window.clearInterval(timer);
-    } finally {
-      setReady(true);
-    }
-  }, [applyRemotePeople]);
+  const pullHouse = useCallback(async () => {
+    const headers = houseKeyHeaders();
+    const [loginRes, catalogRes, orderRes, customerRes] = await Promise.all([
+      fetch("/api/logins", { cache: "no-store", headers }),
+      fetch("/api/catalog", { cache: "no-store", headers }),
+      fetch("/api/orders", { cache: "no-store", headers }),
+      fetch("/api/customers", { cache: "no-store", headers }),
+    ]);
+    const loginBody = loginRes.ok
+      ? ((await loginRes.json()) as { people?: RemoteLogin[]; rolePerms?: Partial<Record<Role, string[]>> })
+      : null;
+    const catalogBody = catalogRes.ok
+      ? ((await catalogRes.json()) as { pieces?: CatalogPiece[]; categories?: Collection[] })
+      : null;
+    const orderBody = orderRes.ok ? ((await orderRes.json()) as { orders?: FieldOrder[] }) : null;
+    const customerBody = customerRes.ok ? ((await customerRes.json()) as { customers?: Customer[] }) : null;
+
+    const collections = (catalogBody?.categories ?? []).filter((item) => item.kind === "saree");
+    const products = productsFromCatalog(catalogBody?.pieces ?? [], collections);
+    const customers = customerBody?.customers ?? dataRef.current.customers;
+    const mapped = ordersFromField(orderBody?.orders ?? [], products, customers);
+    const pending = dataRef.current.orders.filter((order) => !mapped.orders.some((item) => item.id === order.id));
+    const people = (loginBody?.people ?? []).map((remote) => {
+      const prev = dataRef.current.people.find((person) => person.id === remote.id);
+      return personFromLogin(remote, loginBody?.rolePerms, prev);
+    });
+    if (loginBody?.rolePerms) setRolePerms(loginBody.rolePerms as Partial<Record<Role, Permission[]>>);
+    const next: HouseData = {
+      people: people.length ? people : dataRef.current.people,
+      collections: collections.length ? collections : dataRef.current.collections,
+      products: products.length ? products : dataRef.current.products,
+      customers: mapped.customers,
+      orders: [...pending, ...mapped.orders],
+    };
+    dataRef.current = next;
+    setData(next);
+  }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    wipeBrowserCopies();
     let live = true;
-    const pullCatalog = () =>
-      fetch("/api/catalog", { cache: "no-store", headers: houseKeyHeaders() })
-        .then((response) => (response.ok ? response.json() : null))
-        .then((payload: { pieces?: Array<{
-          id: string;
-          collectionId: string;
-          name: string;
-          fabric: string;
-          price: number;
-          mrp: number;
-          stock: number;
-          photo?: string;
-          photos?: string[];
-          kind?: string;
-        }>; categories?: Collection[] } | null) => {
-          if (!live || !payload?.pieces || !payload.categories) return;
-          const collections = payload.categories.filter((item) => item.kind === "saree");
-          const byId = new Map(collections.map((item) => [item.id, item]));
-          const products: Product[] = payload.pieces
-            .filter((piece) => piece.kind !== "dress" && byId.has(piece.collectionId))
-            .map((piece) => {
-              const collection = byId.get(piece.collectionId);
-              return {
-                id: piece.id,
-                collectionId: piece.collectionId,
-                name: piece.name,
-                fabric: piece.fabric,
-                sku: piece.id.toUpperCase(),
-                price: piece.price,
-                mrp: piece.mrp,
-                stock: piece.stock,
-                pattern: collection?.pattern ?? "zari",
-                ground: collection?.ground ?? "#6e1230",
-                ink: collection?.ink ?? "#f2d48a",
-                accent: collection?.accent ?? "#f8edd4",
-                photo: piece.photo,
-                photos: piece.photos?.length ? piece.photos : piece.photo ? [piece.photo] : [],
-              };
-            });
-          const next = { ...dataRef.current, collections, products };
-          dataRef.current = next;
-          setData(next);
-          persist(next);
-        })
-        .catch(() => {
-          /* keep the local catalog when the house is unreachable */
-        });
-    void pullCatalog();
-    const timer = window.setInterval(() => void pullCatalog(), 8000);
+    void (async () => {
+      try {
+        await pullHouse();
+        const sessionRes = await fetch("/api/session", { cache: "no-store", credentials: "include" });
+        if (sessionRes.ok) {
+          const payload = (await sessionRes.json()) as {
+            person?: RemoteLogin | null;
+            rolePerms?: Partial<Record<Role, string[]>>;
+          };
+          if (payload.person?.id) {
+            applyRemotePeople(
+              [
+                ...(dataRef.current.people.map((person) => ({
+                  id: person.id,
+                  name: person.name,
+                  role: person.role,
+                  phone: person.phone,
+                  area: person.area,
+                  perms: person.perms,
+                })) as RemoteLogin[]),
+                payload.person,
+              ],
+              payload.rolePerms,
+            );
+            if (live) setSessionId(payload.person.id);
+          }
+        }
+      } catch {
+        /* the desk stays empty until the house answers */
+      } finally {
+        if (live) setReady(true);
+      }
+    })();
+    const timer = window.setInterval(() => {
+      void pullHouse().catch(() => {
+        /* keep the last house copy */
+      });
+    }, 8000);
     return () => {
       live = false;
       window.clearInterval(timer);
     };
-  }, [ready]);
+  }, [applyRemotePeople, pullHouse]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -485,27 +423,10 @@ export function Providers({ children }: { children: React.ReactNode }) {
     return () => window.clearInterval(timer);
   }, [gps]);
 
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== STORAGE_KEY || !event.newValue) return;
-      try {
-        const parsed: unknown = JSON.parse(event.newValue);
-        if (!isHouse(parsed)) return;
-        dataRef.current = parsed;
-        setData(parsed);
-      } catch {
-        /* ignore a bad write from another tab */
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
   const api = useMemo<House>(() => {
     const commit = (next: HouseData) => {
       dataRef.current = next;
       setData(next);
-      persist(next);
     };
 
     return {
@@ -523,54 +444,57 @@ export function Providers({ children }: { children: React.ReactNode }) {
       tray,
       enter: (id) => {
         setSessionId(id);
-        writeSession(id);
       },
       signIn: async (id, pin) => {
         const digits = phoneTen(id);
         const code = pinFour(pin);
         if (!digits) return { error: "Enter a 10-digit mobile number." };
         if (!code) return { error: "Enter the 4-digit PIN." };
-        const lookup = digits;
-        const local = dataRef.current.people.find((item) => phoneTen(item.phone) === digits);
-        const acceptLocal = () => {
-          if (local && local.pin === code) {
-            setSessionId(local.id);
-            writeSession(local.id);
-            return { person: local };
-          }
-          return null;
-        };
         try {
           const response = await fetch("/api/logins", {
             method: "POST",
+            credentials: "include",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ phone: lookup, pin: code }),
+            body: JSON.stringify({ phone: digits, pin: code }),
           });
-          if (response.ok) {
-            const payload = (await response.json()) as {
-              person?: RemoteLogin;
-              rolePerms?: Partial<Record<Role, string[]>>;
-            };
-            if (payload.person) {
-              const [person] = applyRemotePeople([payload.person], payload.rolePerms);
-              if (person) {
-                setSessionId(person.id);
-                writeSession(person.id);
-                return { person };
-              }
-            }
-          } else if (response.status === 400 || response.status === 401) {
-            return acceptLocal() ?? { error: "That phone number and PIN do not match." };
+          if (!response.ok) {
+            return { error: "That phone number and PIN do not match." };
           }
+          const payload = (await response.json()) as {
+            person?: RemoteLogin;
+            rolePerms?: Partial<Record<Role, string[]>>;
+          };
+          if (!payload.person) return { error: "That phone number and PIN do not match." };
+          const [person] = applyRemotePeople(
+            [
+              ...dataRef.current.people.map((item) => ({
+                id: item.id,
+                name: item.name,
+                role: item.role,
+                phone: item.phone,
+                area: item.area,
+                perms: item.perms,
+              })),
+              payload.person,
+            ],
+            payload.rolePerms,
+          ).filter((item) => item.id === payload.person?.id);
+          if (!person) return { error: "That phone number and PIN do not match." };
+          setSessionId(person.id);
+          void pullHouse().catch(() => {
+            /* the next poll will fill the house */
+          });
+          return { person };
         } catch {
-          /* server unreachable — fall back to the local copy */
+          return { error: "Could not reach the house database." };
         }
-        return acceptLocal() ?? { error: "That phone number and PIN do not match." };
       },
       leave: () => {
         setSessionId(null);
-        writeSession(null);
         setGps(null);
+        void fetch("/api/session", { method: "DELETE", credentials: "include" }).catch(() => {
+          /* the cookie expires on its own */
+        });
       },
       addToTray: (productId) => {
         const product = dataRef.current.products.find((item) => item.id === productId);
@@ -682,6 +606,21 @@ export function Providers({ children }: { children: React.ReactNode }) {
           permInherit: !input.perms?.length,
         };
         commit({ ...dataRef.current, people: [...dataRef.current.people, person] });
+        void fetch("/api/logins", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
+          body: JSON.stringify({
+            id: loginId,
+            name: person.name,
+            role,
+            phone: person.phone,
+            area: person.area,
+            pin,
+            perms: input.perms ?? null,
+          }),
+        }).catch(() => {
+          /* the next poll will retry the house copy */
+        });
         return null;
       },
       updatePerson: (id, patch) => {
@@ -711,6 +650,21 @@ export function Providers({ children }: { children: React.ReactNode }) {
             patch.perms === null ? true : Array.isArray(patch.perms) ? false : target.permInherit,
         };
         commit({ ...dataRef.current, people: people.map((item) => (item.id === id ? next : item)) });
+        void fetch("/api/logins", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
+          body: JSON.stringify({
+            id: next.id,
+            name: next.name,
+            role: next.role,
+            phone: next.phone,
+            area: next.area,
+            pin: patch.pin || undefined,
+            perms: patch.perms === null ? null : patch.perms,
+          }),
+        }).catch(() => {
+          /* the next poll will retry the house copy */
+        });
         return null;
       },
       deletePerson: (id) => {
@@ -728,7 +682,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
           body: JSON.stringify({ id: target.id, phone: target.phone }),
         }).catch(() => {
-          /* the website copy is already saved */
+          /* the next poll will retry the house copy */
         });
         return null;
       },
@@ -801,6 +755,13 @@ export function Providers({ children }: { children: React.ReactNode }) {
           };
           customers = [created, ...customers];
           customerId = created.id;
+          void fetch("/api/customers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
+            body: JSON.stringify(created),
+          }).catch(() => {
+            /* the next poll will retry the house copy */
+          });
         }
 
         const products = house.products.map((product) => ({ ...product }));
@@ -818,6 +779,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
             name: product.name,
             qty: item.qty,
             price: product.price,
+            photo: product.photo,
           });
         }
         if (!lines.length) return { error: "Add at least one piece." };
@@ -873,57 +835,15 @@ export function Providers({ children }: { children: React.ReactNode }) {
             status: order.status,
           }),
         }).catch(() => {
-          /* the desk copy is already saved */
+          /* the next poll will retry the house copy */
         });
         return { order };
       },
       receiveFieldOrders: (incoming) => {
         const house = dataRef.current;
-        const known = new Map(house.orders.map((order) => [order.id, order] as const));
-        const fresh = incoming.filter((order) => order.id && !known.has(order.id));
-        const moved = incoming.filter(
-          (order) => order.id && order.status && known.get(order.id)?.status !== order.status,
-        );
-        if (fresh.length === 0 && moved.length === 0) return;
-        const products = house.products.map((product) => ({ ...product }));
-        const customers = [...house.customers];
-        const orders = [...house.orders];
-        for (const field of moved) {
-          const at = orders.findIndex((order) => order.id === field.id);
-          if (at >= 0 && field.status) {
-            orders[at] = { ...orders[at], status: field.status as OrderStatus };
-          }
-        }
-        for (const field of fresh) {
-          customers.unshift({
-            id: `kf-${field.id}`,
-            shop: field.shop.trim() || field.buyer,
-            name: field.buyer,
-            phone: "",
-            area: field.place,
-            lat: field.lat || 0,
-            lng: field.lng || 0,
-          });
-          const lines: OrderLine[] = field.lines.map((line) => {
-            const product = products.find((item) => item.id === line.id) ?? products.find((item) => item.name === line.name);
-            if (product) product.stock = Math.max(0, product.stock - line.qty);
-            return { productId: product?.id ?? line.id, name: line.name, qty: line.qty, price: line.price };
-          });
-          orders.unshift({
-            id: field.id,
-            code: field.code,
-            customerId: `kf-${field.id}`,
-            salesId: field.salesId,
-            place: [field.pin ? `Pin ${field.pin}` : "", field.place, field.address].filter(Boolean).join(" · "),
-            lat: field.lat || 0,
-            lng: field.lng || 0,
-            lines,
-            status: (field.status as OrderStatus) ?? "placed",
-            note: field.note,
-            at: field.at,
-          });
-        }
-        commit({ ...house, products, customers, orders });
+        const mapped = ordersFromField(incoming, house.products, house.customers);
+        const pending = house.orders.filter((order) => !mapped.orders.some((item) => item.id === order.id));
+        commit({ ...house, customers: mapped.customers, orders: [...pending, ...mapped.orders] });
       },
       setStatus: (orderId, status) => {
         const who = sessionRef.current;
@@ -939,17 +859,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
           headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
           body: JSON.stringify({ id: orderId, status }),
         }).catch(() => {
-          /* the desk copy is already saved */
+          /* the next poll will retry the house copy */
         });
       },
       resetHouse: () => {
-        const next = withSareeHouse(createSeed());
-        commit(next);
         setTray([]);
         setRemote({});
+        void pullHouse().catch(() => {
+          /* keep the last house copy */
+        });
       },
     };
-  }, [applyRemotePeople, data, gps, gpsError, ready, remote, session, tray]);
+  }, [applyRemotePeople, data, gps, gpsError, pullHouse, ready, remote, rolePerms, session, tray]);
 
   return <HouseContext.Provider value={api}>{children}</HouseContext.Provider>;
 }

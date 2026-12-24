@@ -102,6 +102,17 @@ export async function findLogin(phone: string, pin: string) {
   return { person: publicPerson(person), rolePerms };
 }
 
+export async function findLoginById(id: string) {
+  const key = id.trim().toLowerCase();
+  if (!key) return null;
+  const [rolePerms, removed] = await Promise.all([getRolePerms(), removedIds()]);
+  const person = [...(await extras()), ...seedLogins].find(
+    (item) => !removed.has(item.id) && item.id.toLowerCase() === key,
+  );
+  if (!person) return null;
+  return { person: publicPerson(person), rolePerms };
+}
+
 export async function deleteLogin(idOrPhone: string) {
   const digits = phoneTen(idOrPhone);
   const key = idOrPhone.trim().toLowerCase();

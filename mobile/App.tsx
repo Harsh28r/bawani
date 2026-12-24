@@ -31,7 +31,7 @@ import orderBeep from "./assets/order-beep.wav";
 import { Kind, collections, inr, pieces, sales, shops } from "./src/catalog";
 import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, fetchAppRelease, isNewerVersion, APP_VERSION, houseHeaders, phoneTen, phoneShow, pinFour, type HouseCategory, type HouseSection, type Permission } from "./src/house";
 import { saveClothPhotos, shareOnWhatsApp } from "./src/cloth-files";
-import { readyOrderNotices, showOrderNotice } from "./src/order-notice";
+import { deskPushToken, readyOrderNotices, showOrderNotice } from "./src/order-notice";
 import { photoOf, photosOf } from "./src/photos";
 
 type Page = "gallery" | "viewer" | "wishlist" | "cart" | "order" | "slip" | "profile" | "history" | "desk";
@@ -59,7 +59,7 @@ type DeskOrder = {
   at: string;
 };
 
-type PastLine = { id: string; name: string; qty: number; amount: number };
+type PastLine = { id: string; name: string; qty: number; amount: number; photo?: string };
 
 type PastOrder = {
   id: string;
@@ -141,6 +141,13 @@ type Shot = {
 
 const serif = Platform.OS === "ios" ? "Georgia" : "serif";
 
+function sourceUri(source: ImageSourcePropType) {
+  if (source && typeof source === "object" && !Array.isArray(source) && "uri" in source && typeof source.uri === "string") {
+    return source.uri;
+  }
+  return undefined;
+}
+
 function localLibrary(): Shot[] {
   return pieces.map((item) => {
     const collection = collections.find((entry) => entry.id === item.collectionId);
@@ -187,10 +194,17 @@ export default function App() {
   const [onHome, setOnHome] = useState(true);
   const [bandsOpen, setBandsOpen] = useState(false);
   const [bandFilter, setBandFilter] = useState<"all" | "trending">("all");
-  const [bannerId, setBannerId] = useState("s1");
+  const [libraryMode, setLibraryMode] = useState(false);
+  const [albumFrom, setAlbumFrom] = useState<"home" | "collection">("home");
+  const [libraryCols, setLibraryCols] = useState(3);
+  const libraryColsRef = useRef(3);
+  const pinchStart = useRef(0);
+  const pinchNow = useRef(0);
+  const libraryOpen = useRef(false);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [photoAt, setPhotoAt] = useState(0);
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [peek, setPeek] = useState<{ source: ImageSourcePropType; name: string } | null>(null);
   const [viewerFrom, setViewerFrom] = useState<Page>("gallery");
   const [wish, setWish] = useState<Record<string, true>>({});
   const [tray, setTray] = useState<Record<string, number>>({});
@@ -398,9 +412,46 @@ export default function App() {
   }, [person]);
 
   useEffect(() => {
+    if (!person || page !== "gallery") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (zoomOpen) {
+        setZoomOpen(false);
+        return true;
+      }
+      if (query.trim()) {
+        setQuery("");
+        return true;
+      }
+      if (!onHome && !bandsOpen) {
+        if (albumFrom === "collection") {
+          setBandsOpen(true);
+          setBandFilter("all");
+          setLibraryMode(false);
+        } else {
+          setOnHome(true);
+          setBandsOpen(false);
+        }
+        return true;
+      }
+      if (!onHome && libraryMode) {
+        setLibraryMode(false);
+        return true;
+      }
+      if (!onHome) {
+        setOnHome(true);
+        setBandsOpen(false);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [albumFrom, bandsOpen, libraryMode, onHome, page, person, query, zoomOpen]);
+
+  useEffect(() => {
     if (!person || page === "gallery") return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (zoomOpen) setZoomOpen(false);
+      if (peek) setPeek(null);
+      else if (zoomOpen) setZoomOpen(false);
       else if (page === "viewer") setPage(viewerFrom === "wishlist" ? "wishlist" : "gallery");
       else if (page === "order") setPage("cart");
       else if (page === "cart") setPage(cartFrom === "viewer" ? "viewer" : cartFrom === "profile" ? "profile" : "gallery");
@@ -410,7 +461,7 @@ export default function App() {
       return true;
     });
     return () => sub.remove();
-  }, [cartFrom, menuFrom, page, person, viewerFrom, zoomOpen]);
+  }, [cartFrom, menuFrom, page, peek, person, viewerFrom, zoomOpen]);
 
   useEffect(() => {
     if (page !== "order") {
@@ -438,9 +489,13 @@ export default function App() {
     }
     void pull();
     const timer = setInterval(() => void pull(), 6000);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") void pull();
+    });
     return () => {
       live = false;
       clearInterval(timer);
+      sub.remove();
     };
   }, [person]);
 
@@ -456,7 +511,7 @@ export default function App() {
       }
       setReached(true);
       const remote = house.pieces;
-      const stamp = `${(house.sections ?? []).map((item) => item.title + item.collectionId + (item.font ?? "") + (item.color ?? "") + (item.trending ? "1" : "0")).join(",")}@${house.categories.map((item) => item.id + item.name).join(",")}@${remote
+      const stamp = `${(house.sections ?? []).map((item) => item.title + item.collectionId + (item.font ?? "") + (item.color ?? "") + (item.photo ?? "") + (item.trending ? "1" : "0")).join(",")}@${house.categories.map((item) => item.id + item.name).join(",")}@${remote
         .map((item) => `${item.id}:${item.name}:${item.collectionId}:${item.held ? "hold" : "sell"}:${(item.photos?.length ? item.photos : [item.photo]).join(",")}`)
         .join("|")}`;
       if (stamp === seen.current) return;
@@ -534,11 +589,15 @@ export default function App() {
     .filter((item) => item.collectionId === activeAlbum?.id)
     .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
   const needle = query.trim().toLowerCase();
+  const folderView = bandsOpen && bandFilter === "all" && !libraryMode;
+  const libraryAll = bandsOpen && bandFilter === "all" && libraryMode;
   const gridData = (needle
     ? shelf.filter((item) => `${item.name} ${item.collectionName}`.toLowerCase().includes(needle))
-    : onHome || bandsOpen
+    : onHome || folderView || (bandsOpen && bandFilter === "trending")
       ? []
-      : rail
+      : libraryAll
+        ? shelf
+        : rail
   ).sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
   const focus = shelf.find((item) => item.id === focusId) ?? null;
   const lines = useMemo(
@@ -556,10 +615,50 @@ export default function App() {
   const wishCount = Object.keys(wish).length;
   const wished = shelf.filter((item) => wish[item.id]);
   const tablet = width >= 700;
-  const cols = width >= 1024 ? 4 : tablet ? 3 : 2;
-  const side = tablet ? 24 : 16;
-  const tile = Math.floor((width - side * 2 - 12 * (cols - 1)) / cols);
+  const inLibrary = libraryAll && !needle;
+  const cols = inLibrary ? libraryCols : width >= 1024 ? 4 : tablet ? 3 : 2;
+  const side = inLibrary ? 0 : tablet ? 24 : 16;
+  const gap = inLibrary ? 2 : 12;
+  const tile = Math.floor((width - side * 2 - gap * (cols - 1)) / cols);
   const thumb = Math.floor((width - 32 - 18) / (tablet ? 6 : 4));
+  libraryColsRef.current = libraryCols;
+  libraryOpen.current = inLibrary;
+  const libraryPinch = useMemo(
+    () =>
+      PanResponder.create({
+        onMoveShouldSetPanResponderCapture: (event) => libraryOpen.current && event.nativeEvent.touches.length >= 2,
+        onPanResponderGrant: (event) => {
+          const touches = event.nativeEvent.touches;
+          if (touches.length < 2) return;
+          const distance = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
+          pinchStart.current = distance;
+          pinchNow.current = distance;
+        },
+        onPanResponderMove: (event) => {
+          const touches = event.nativeEvent.touches;
+          if (touches.length < 2) return;
+          pinchNow.current = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
+        },
+        onPanResponderRelease: () => {
+          if (pinchStart.current <= 0 || pinchNow.current <= 0) {
+            pinchStart.current = 0;
+            pinchNow.current = 0;
+            return;
+          }
+          const scale = pinchNow.current / pinchStart.current;
+          const maxCols = width >= 1024 ? 6 : 5;
+          if (scale > 1.12) setLibraryCols(Math.max(2, libraryColsRef.current - 1));
+          else if (scale < 0.88) setLibraryCols(Math.min(maxCols, libraryColsRef.current + 1));
+          pinchStart.current = 0;
+          pinchNow.current = 0;
+        },
+        onPanResponderTerminate: () => {
+          pinchStart.current = 0;
+          pinchNow.current = 0;
+        },
+      }),
+    [width],
+  );
   const hero = Math.min(Math.round(width * (tablet ? 0.62 : 1.05)), Math.round(height * 0.5));
 
   function add(id: string) {
@@ -581,11 +680,19 @@ export default function App() {
     });
   }
 
+  function clothPhoto(id: string, photo?: string): ImageSourcePropType | null {
+    const found = library.find((item) => item.id === id);
+    if (found) return found.source;
+    if (!photo) return null;
+    const uri = photo.startsWith("http") || photo.startsWith("file") || photo.startsWith("data:") ? photo : `${houseOrigin()}${photo}`;
+    return { uri };
+  }
+
   function showSection(section: HouseSection) {
-    setBannerId(section.id);
     setCollectionId(section.collectionId);
     setOnHome(false);
     setBandsOpen(false);
+    setAlbumFrom("home");
     setQuery("");
   }
 
@@ -675,6 +782,7 @@ export default function App() {
         name: line.name,
         qty: line.qty,
         price: line.qty > 0 ? Math.round(line.amount / line.qty) : line.amount,
+        photo: line.photo,
       })),
       total: order.total,
       lat: order.lat,
@@ -827,7 +935,7 @@ export default function App() {
           <Image source={appLogo} style={[styles.signLogo, { borderColor: "#f0c869" }]} />
           <Text style={[styles.signKicker, { color: "#f0c869" }, width >= 700 && styles.signCenter]}>Shree Bhavani Sari</Text>
           <Text style={[styles.signHero, { color: "#fff" }, width >= 700 && styles.signCenter]}>Bhavani</Text>
-          <Text style={[styles.signCopy, { color: "rgba(255,255,255,0.84)" }, width >= 700 && styles.signCopyTablet]}>Enter the mobile number registered with us, then your 4-digit PIN. Sales and customers open the shop. The desk team opens the floor.</Text>
+          <Text style={[styles.signCopy, { color: "rgba(255,255,255,0.84)" }, width >= 700 && styles.signCopyTablet]}>Sarees from Surat, shown the way the shop will sell them.</Text>
           <View style={[styles.signCard, width >= 700 && styles.signCardTablet]}>
             <Text style={styles.signLabel}>Mobile number</Text>
             <View style={styles.signField}>
@@ -909,6 +1017,7 @@ export default function App() {
   if (page === "slip" && reading) {
     return (
       <View style={[styles.paper, styles.slipPage]}>
+        {peek ? <PhotoPeek source={peek.source} name={peek.name} onClose={() => setPeek(null)} /> : null}
         <StatusBar style="dark" />
         <View style={styles.backBar}>
           <BackButton onPress={goBack} />
@@ -921,11 +1030,21 @@ export default function App() {
           {reading.shop ? <Text style={styles.slipLine}>{reading.shop}</Text> : null}
           {reading.address ? <Text style={styles.slipLine}>{reading.address}</Text> : null}
           <Text style={styles.slipLine}>{[reading.pin ? `Pin ${reading.pin}` : "", reading.place].filter(Boolean).join(" · ")}</Text>
-          {reading.lines.map((line, lineIndex) => (
-            <Text key={`${reading.id}-${lineIndex}`} style={styles.slipLine}>
-              {line.name}  × {line.qty}   {inr(line.amount)}
-            </Text>
-          ))}
+          {reading.lines.map((line, lineIndex) => {
+            const photo = clothPhoto(line.id, line.photo);
+            return (
+              <View key={`${reading.id}-${lineIndex}`} style={styles.orderShot}>
+                <OrderThumb
+                  photo={photo}
+                  name={`${line.name} × ${line.qty}`}
+                  onOpen={() => photo && setPeek({ source: photo, name: line.name })}
+                />
+                <Text style={styles.slipLine}>
+                  {line.name}  × {line.qty}   {inr(line.amount)}
+                </Text>
+              </View>
+            );
+          })}
           {reading.note ? <Text style={styles.slipLine}>{reading.note}</Text> : null}
           <Text style={styles.slipLine}>Total  {inr(reading.total)}</Text>
           <Text style={styles.slipLine}>{reading.deskCode ? `The desk has this · ${reading.deskCode}` : "Saved on this phone. The desk is not connected."}</Text>
@@ -1076,6 +1195,7 @@ export default function App() {
                   name: line.shot.name,
                   qty: line.qty,
                   amount: line.shot.price * line.qty,
+                  photo: sourceUri(line.shot.source),
                 })),
                 total,
                 lat: spot?.lat ?? 0,
@@ -1235,6 +1355,7 @@ export default function App() {
   if (page === "history") {
     return (
       <View style={styles.paper}>
+        {peek ? <PhotoPeek source={peek.source} name={peek.name} onClose={() => setPeek(null)} /> : null}
         <StatusBar style="dark" />
         <View style={styles.backBar}>
           <BackButton onPress={goBack} />
@@ -1265,9 +1386,19 @@ export default function App() {
               {[order.pin ? `Pin ${order.pin}` : "", order.address, order.place].filter(Boolean).join(" · ")}
             </Text>
             <Text style={styles.histMeta}>{writtenAt(order.at)}</Text>
-            <Text style={styles.muted} numberOfLines={2}>
-              {order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}
-            </Text>
+            <View style={styles.orderShotRow}>
+              {order.lines.map((line, lineIndex) => {
+                const photo = clothPhoto(line.id, line.photo);
+                return (
+                  <OrderThumb
+                    key={`${order.id}-${lineIndex}`}
+                    photo={photo}
+                    name={`${line.name} × ${line.qty}`}
+                    onOpen={() => photo && setPeek({ source: photo, name: line.name })}
+                  />
+                );
+              })}
+            </View>
             <Text style={styles.histTotal}>{inr(order.total)}</Text>
           </Pressable>
         ))}
@@ -1516,7 +1647,10 @@ export default function App() {
     const shots = shelf
       .filter((item) => item.collectionId === section.collectionId)
       .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
-    if (shots.length === 0) return null;
+    const bannerPhoto = section.photo
+      ? ({ uri: section.photo.startsWith("http") ? section.photo : `${houseOrigin()}${section.photo}` } as ImageSourcePropType)
+      : shots[0]?.source;
+    if (!bannerPhoto && shots.length === 0) return null;
     const layout = index % 3;
     const quadCols = width >= 1024 ? 4 : width >= 700 ? 3 : 2;
     const quadPad = width >= 700 ? 24 : 16;
@@ -1533,7 +1667,7 @@ export default function App() {
           <>
             <Pressable style={[styles.banner, width >= 700 && styles.bannerTablet]} onPress={() => showSection(section)}>
               <View style={[StyleSheet.absoluteFill, styles.photoWell]}>
-                <Image source={shots[0].source} resizeMode="contain" style={styles.photoFit} />
+                {bannerPhoto ? <Image source={bannerPhoto} resizeMode="cover" style={styles.photoFit} /> : null}
               </View>
               <View style={styles.bannerScrim} />
               <View style={styles.bannerGlow} />
@@ -1611,15 +1745,15 @@ export default function App() {
   })();
 
   return (
-    <View style={styles.store}>
+    <View style={styles.store} {...(inLibrary ? libraryPinch.panHandlers : {})}>
       <StatusBar style="light" />
       <FlatList
-        key={cols === 2 ? "gallery" : `gallery-${cols}`}
+        key={inLibrary ? `library-${cols}` : cols === 2 ? "gallery" : `gallery-${cols}`}
         data={gridData}
         keyExtractor={(item) => item.id}
         numColumns={cols}
-        columnWrapperStyle={gridData.length > 1 ? [styles.gridRow, tablet && styles.gridRowTablet] : undefined}
-        contentContainerStyle={[styles.grid, keyboardUp && styles.gridKeypad]}
+        columnWrapperStyle={gridData.length > 1 ? (inLibrary ? styles.libraryRow : [styles.gridRow, tablet && styles.gridRowTablet]) : undefined}
+        contentContainerStyle={[inLibrary ? styles.libraryGrid : styles.grid, keyboardUp && styles.gridKeypad]}
         keyboardShouldPersistTaps="handled"
         removeClippedSubviews
         maxToRenderPerBatch={6}
@@ -1682,27 +1816,28 @@ export default function App() {
                   {albums.map((album, at) => {
                     const ring = ["#7a1f3f", "#b98d2f", "#3f6b4f", "#3d5a80", "#8a4b6b", "#b5651d"][at % 6];
                     return (
-                    <Pressable
-                      key={album.id}
-                      onPress={() => {
-                        setFilter(album.kind);
-                        setCollectionId(album.id);
-                        setOnHome(false);
-                        setBandsOpen(false);
-                        setQuery("");
-                      }}
-                    >
-                      {album.cover ? (
-                        <View style={[styles.album, { borderColor: ring }]}>
-                          <Image source={album.cover.source} resizeMode="contain" style={styles.albumPhoto} />
-                        </View>
-                      ) : (
-                        <View style={[styles.album, { backgroundColor: album.ground, borderColor: ring }]} />
-                      )}
-                      <Text style={styles.albumName} numberOfLines={2}>
-                        {album.name}
-                      </Text>
-                    </Pressable>
+                      <Pressable
+                        key={album.id}
+                        onPress={() => {
+                          setFilter(album.kind);
+                          setCollectionId(album.id);
+                          setOnHome(false);
+                          setBandsOpen(false);
+                          setAlbumFrom("home");
+                          setQuery("");
+                        }}
+                      >
+                        {album.cover ? (
+                          <View style={[styles.album, { borderColor: ring }]}>
+                            <Image source={album.cover.source} resizeMode="contain" style={styles.albumPhoto} />
+                          </View>
+                        ) : (
+                          <View style={[styles.album, { backgroundColor: album.ground, borderColor: ring }]} />
+                        )}
+                        <Text style={styles.albumName} numberOfLines={2}>
+                          {album.name}
+                        </Text>
+                      </Pressable>
                     );
                   })}
                 </ScrollView>
@@ -1717,39 +1852,81 @@ export default function App() {
                 </>
               ) : (
               <>
-                <Text style={styles.railLabel}>Collections</Text>
-                {homeSections
-                  .map((section) => {
-                  const shots = shelf
-                    .filter((item) => item.collectionId === section.collectionId)
-                    .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
-                  if (shots.length === 0) return null;
-                  const cover = shots[0];
-                  return (
-                    <Pressable key={section.id} style={styles.bandCard} onPress={() => showSection(section)}>
-                      <View style={styles.bandCover}>
-                        <Image
-                          source={cover.source}
-                          resizeMode={cover.id.startsWith("u") ? "contain" : "cover"}
-                          style={StyleSheet.absoluteFill}
-                        />
-                      </View>
-                      <View style={styles.bandInfo}>
-                        <Text style={[styles.bandTitle, sectionLook(section)]} numberOfLines={1}>
-                          {section.title}
-                        </Text>
-                        <Text style={styles.bandCount}>
-                          {shots.length} {shots.length === 1 ? "piece" : "pieces"}
-                        </Text>
-                      </View>
-                      <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
+                <View style={styles.libraryHead}>
+                  <Text style={styles.libraryKicker}>Collections</Text>
+                  <Text style={styles.libraryTitle}>{libraryMode ? `All photos · ${shelf.length}` : "Collections"}</Text>
+                  <View style={styles.modeToggle}>
+                    <Pressable style={[styles.modeBtn, !libraryMode && styles.modeBtnOn]} onPress={() => setLibraryMode(false)}>
+                      <Ionicons name="folder-outline" size={15} color={!libraryMode ? "#fff" : "#7a1f3f"} />
+                      <Text style={[styles.modeBtnText, !libraryMode && styles.modeBtnTextOn]}>Folders</Text>
                     </Pressable>
-                  );
-                })}
+                    <Pressable style={[styles.modeBtn, libraryMode && styles.modeBtnOn]} onPress={() => setLibraryMode(true)}>
+                      <Ionicons name="images-outline" size={15} color={libraryMode ? "#fff" : "#7a1f3f"} />
+                      <Text style={[styles.modeBtnText, libraryMode && styles.modeBtnTextOn]}>Library</Text>
+                    </Pressable>
+                  </View>
+                  {libraryMode ? <Text style={styles.libraryHint}>Pinch to make the photos bigger or smaller</Text> : null}
+                </View>
+                {libraryMode
+                  ? null
+                  : albums.map((album, at) => {
+                      const countIn = shelf.filter((item) => item.collectionId === album.id).length;
+                      const accent = ["#7a1f3f", "#b98d2f", "#2f6b4f", "#2f4f78", "#8a4b6b"][at % 5];
+                      return (
+                        <Pressable
+                          key={album.id}
+                          style={[styles.bandCard, { borderLeftWidth: 5, borderLeftColor: accent }]}
+                          onPress={() => {
+                            setFilter(album.kind);
+                            setCollectionId(album.id);
+                            setOnHome(false);
+                            setBandsOpen(false);
+                            setAlbumFrom("collection");
+                            setQuery("");
+                          }}
+                        >
+                          <View style={styles.bandCover}>
+                            {album.cover ? (
+                              <Image
+                                source={album.cover.source}
+                                resizeMode={album.cover.id.startsWith("u") ? "contain" : "cover"}
+                                style={StyleSheet.absoluteFill}
+                              />
+                            ) : (
+                              <View style={[StyleSheet.absoluteFill, { backgroundColor: album.ground }]} />
+                            )}
+                          </View>
+                          <View style={styles.bandInfo}>
+                            <Text style={styles.bandTitle} numberOfLines={1}>
+                              {album.name}
+                            </Text>
+                            <Text style={styles.bandCount}>
+                              {countIn} {countIn === 1 ? "piece" : "pieces"}
+                            </Text>
+                          </View>
+                          <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
+                        </Pressable>
+                      );
+                    })}
               </>
               )
             ) : (
               <View style={[styles.titleRow, tablet && styles.titleRowTablet]}>
+                <Pressable
+                  onPress={() => {
+                    if (albumFrom === "collection") {
+                      setBandsOpen(true);
+                      setBandFilter("all");
+                      setLibraryMode(false);
+                    } else {
+                      setOnHome(true);
+                      setBandsOpen(false);
+                    }
+                  }}
+                  hitSlop={8}
+                >
+                  <Ionicons name="chevron-back" size={22} color="#7a1f3f" />
+                </Pressable>
                 <View style={styles.titleRule} />
                 <Text style={styles.blockTitle}>{activeAlbum?.name ?? "Cloth"}</Text>
                 <View style={styles.titleRule} />
@@ -1759,7 +1936,9 @@ export default function App() {
         }
         renderItem={({ item }) =>
           catalogBusy ? (
-            <SkeletonCard tile={tile} />
+            inLibrary ? <View style={{ width: tile, height: tile, backgroundColor: "#efe4da" }} /> : <SkeletonCard tile={tile} />
+          ) : inLibrary ? (
+            <LibraryTile item={item} tile={tile} onOpen={() => openShot(item)} />
           ) : (
             <ClothCard
               item={item}
@@ -1782,6 +1961,7 @@ export default function App() {
             setOnHome(true);
             setBandsOpen(false);
             setBandFilter("all");
+            setLibraryMode(false);
             setQuery("");
           }}
         >
@@ -1794,11 +1974,12 @@ export default function App() {
             setOnHome(false);
             setBandsOpen(true);
             setBandFilter("all");
+            setLibraryMode(false);
             setQuery("");
           }}
         >
-          <Ionicons name={!onHome && !needle ? "grid" : "grid-outline"} size={20} color={!onHome && !needle ? "#f0c869" : "rgba(255,255,255,0.62)"} />
-          <Text style={[styles.jewelTabText, tablet && styles.jewelTabTextTablet, !onHome && !needle && styles.jewelTabOn]}>Collection</Text>
+          <Ionicons name={!onHome && bandsOpen && bandFilter === "all" && !needle ? "grid" : "grid-outline"} size={20} color={!onHome && bandsOpen && bandFilter === "all" && !needle ? "#f0c869" : "rgba(255,255,255,0.62)"} />
+          <Text style={[styles.jewelTabText, tablet && styles.jewelTabTextTablet, !onHome && bandsOpen && bandFilter === "all" && !needle && styles.jewelTabOn]}>Collection</Text>
         </Pressable>
         <Pressable style={styles.shopTab} onPress={openCart}>
           <View>
@@ -1840,8 +2021,6 @@ const DESK_TABS: { id: DeskTab; label: string; icon: keyof typeof Ionicons.glyph
   { id: "showroom", label: "Showroom", icon: "storefront-outline", color: "#3d5a80" },
   { id: "collections", label: "Collections", icon: "albums-outline", color: "#b98d2f" },
   { id: "orders", label: "Orders", icon: "receipt-outline", color: "#3f6b4f" },
-  { id: "places", label: "Places", icon: "location-outline", color: "#b5651d" },
-  { id: "team", label: "Team", icon: "people-outline", color: "#5b4a8a" },
   { id: "profile", label: "Account", icon: "person-outline", color: "#4a5568" },
 ];
 
@@ -1994,8 +2173,7 @@ function DeskHouse({
   const me = { role, perms };
   const deskTabs = DESK_TABS.filter((item) => {
     if (item.id === "orders") return canRep(me, "orders");
-    if (item.id === "places") return canRep(me, "places");
-    if (item.id === "team") return canRep(me, "team");
+    if (item.id === "collections" || item.id === "showroom") return canRep(me, "catalog");
     return true;
   });
   const [collectionId, setCollectionId] = useState<string | null>(null);
@@ -2007,15 +2185,36 @@ function DeskHouse({
   const [secNote, setSecNote] = useState<string | null>(null);
   const [secSaving, setSecSaving] = useState(false);
   const [pings, setPings] = useState<DeskOrder[]>([]);
+  const [banner, setBanner] = useState<DeskOrder | null>(null);
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
+  const [peek, setPeek] = useState<{ source: ImageSourcePropType; name: string } | null>(null);
   const seenOrders = useRef<Set<string> | null>(null);
   const pingSound = useAudioPlayer(orderBeep);
   const deskCols = width >= 1024 ? 4 : width >= 700 ? 3 : 2;
   const cardWidth = Math.floor((width - 18 * 2 - 10 * (deskCols - 1)) / deskCols);
 
   useEffect(() => {
-    void readyOrderNotices();
-  }, []);
+    void (async () => {
+      await readyOrderNotices();
+      const token = await deskPushToken();
+      if (!token) return;
+      try {
+        await fetch(`${houseOrigin()}/api/push`, {
+          method: "POST",
+          headers: houseHeaders(true),
+          body: JSON.stringify({ token, phone, role }),
+        });
+      } catch {
+        /* the desk will try again next open */
+      }
+    })();
+  }, [phone, role]);
+
+  useEffect(() => {
+    if (!banner) return;
+    const timer = setTimeout(() => setBanner(null), 8000);
+    return () => clearTimeout(timer);
+  }, [banner]);
 
   useEffect(() => {
     if (seenOrders.current === null) {
@@ -2029,6 +2228,7 @@ function DeskHouse({
     setPings((current) =>
       [...fresh].reverse().concat(current).filter((order, index, all) => all.findIndex((item) => item.id === order.id) === index).slice(0, 5),
     );
+    setBanner(fresh[fresh.length - 1] ?? null);
     void pingSound.seekTo(0).then(() => pingSound.play());
     Vibration.vibrate(250);
     fresh.forEach((order) => {
@@ -2054,6 +2254,10 @@ function DeskHouse({
         setPersonId(null);
         return true;
       }
+      if (peek) {
+        setPeek(null);
+        return true;
+      }
       if (openOrderId) {
         setOpenOrderId(null);
         return true;
@@ -2065,7 +2269,7 @@ function DeskHouse({
       return false;
     });
     return () => sub.remove();
-  }, [collectionId, openOrderId, personId, pieceId, tab]);
+  }, [collectionId, openOrderId, peek, personId, pieceId, tab]);
 
   useEffect(() => {
     if (tab !== "profile" || secRows !== null) return;
@@ -2122,8 +2326,9 @@ function DeskHouse({
   }
 
   function openCollection(id: string) {
-    setTab("collections");
-    setCollectionId(id);
+    setTab("showroom");
+    setShowId(id);
+    setCollectionId(null);
     setPieceId(null);
     setPersonId(null);
   }
@@ -2170,8 +2375,22 @@ function DeskHouse({
               <Text style={styles.muted}>{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</Text>
             ) : null}
           </View>
-          {cover ? <Image source={cover} style={styles.pingThumb} resizeMode="cover" /> : null}
         </View>
+        {(order.lines ?? []).length > 0 ? (
+          <View style={styles.orderShotRow}>
+            {(order.lines ?? []).map((line, index) => {
+              const photo = linePhoto(line);
+              return (
+                <OrderThumb
+                  key={`${order.id}-${index}`}
+                  photo={photo}
+                  name={`${line.name} × ${line.qty}`}
+                  onOpen={() => photo && setPeek({ source: photo, name: line.name })}
+                />
+              );
+            })}
+          </View>
+        ) : null}
         <Text style={styles.salePrice}>{inr(order.total)}</Text>
       </Pressable>
     );
@@ -2184,7 +2403,7 @@ function DeskHouse({
           <View key={item.id} style={{ width: cardWidth }}>
             <Pressable onPress={() => setPieceId(item.id)}>
               <View>
-                <Image source={item.source} style={[styles.deskCover, { height: Math.round(cardWidth * 1.25) }]} resizeMode="cover" />
+                <Image source={item.source} style={[styles.deskCover, { height: cardWidth }]} resizeMode="cover" />
                 {item.held ? (
                   <View style={styles.holdBadge}>
                     <Text style={styles.holdBadgeText}>On hold</Text>
@@ -2199,7 +2418,6 @@ function DeskHouse({
               </Text>
               <Text style={styles.salePrice}>{inr(item.price)}</Text>
             </Pressable>
-            {role === "super" ? <HoldSignal compact held={item.held} onHold={(held) => onHold(item.id, held)} /> : null}
           </View>
         ))}
       </View>
@@ -2264,25 +2482,10 @@ function DeskHouse({
       </View>
     );
   } else if (tab === "floor") {
-    const opsAll: { id: DeskTab; label: string; copy: string; icon: keyof typeof Ionicons.glyphMap; wash: string; ink: string }[] = [
-      { id: "showroom", label: "Showroom", copy: `${library.length} pieces`, icon: "storefront", wash: "#fde8ef", ink: "#7a1f3f" },
-      { id: "collections", label: "Collections", copy: `${categories.length} categories`, icon: "albums", wash: "#fff4df", ink: "#9a6b12" },
-      { id: "orders", label: "Orders", copy: orders.length === 0 ? "Waiting" : `${orders.length} in the book`, icon: "receipt", wash: "#e7f6ee", ink: "#1f7a4d" },
-      { id: "places", label: "Places", copy: "Where orders were written", icon: "location", wash: "#fff0e4", ink: "#b5651d" },
-      { id: "team", label: "Team", copy: `${sales.length} on the road`, icon: "people", wash: "#f3e9ff", ink: "#5b4a8a" },
-      { id: "profile", label: "Home bands", copy: "What sales see first", icon: "color-palette", wash: "#e7f1ff", ink: "#2f5f8a" },
-    ];
-    const ops = opsAll.filter((item) => {
-      if (item.id === "orders") return canRep(me, "orders");
-      if (item.id === "places") return canRep(me, "places");
-      if (item.id === "team") return canRep(me, "team");
-      if (item.id === "profile") return canRep(me, "sections");
-      return true;
-    });
     body = (
       <View style={{ gap: 14 }}>
-        <LinearGradient colors={["#3a1020", "#7a1f3f", "#c45c74"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.opsHero}>
-          <Text style={styles.opsKicker}>{role === "super" ? "Run the house" : "Desk"}</Text>
+        <LinearGradient colors={["#2a0c18", "#7a1f3f", "#b4536a"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.opsHero}>
+          <Text style={styles.opsKicker}>{role === "super" ? "House floor" : "Desk"}</Text>
           <Text style={styles.opsMoney}>{inr(todayBooked)}</Text>
           <Text style={styles.opsSub}>
             {today.length} {today.length === 1 ? "order" : "orders"} today · {inr(booked)} in the book
@@ -2294,50 +2497,37 @@ function DeskHouse({
         <View style={styles.statRow}>
           {(
             [
-              ["collections" as DeskTab, library.length, "Cloth", "#fde8ef", "#7a1f3f"],
-              ["collections" as DeskTab, categories.length, "Categories", "#fff4df", "#9a6b12"],
-              ["orders" as DeskTab, orders.length, "Orders", "#e7f6ee", "#1f7a4d"],
+              ["showroom" as DeskTab, library.length, "Cloth", "#fff4f6", "#7a1f3f"],
+              ["collections" as DeskTab, categories.length, "Catalogues", "#fff8ea", "#9a6b12"],
+              ["orders" as DeskTab, today.length, "Today", "#eef8f2", "#1f7a4d"],
             ] as const
           ).map(([id, value, label, wash, ink]) => (
-            <Pressable key={label} style={[styles.stat, { backgroundColor: wash, borderColor: wash }]} onPress={() => go(id)}>
+            <Pressable key={label} style={[styles.stat, { backgroundColor: wash, borderColor: "#ead7b4" }]} onPress={() => go(id)}>
               <Text style={[styles.statNum, { color: ink }]}>{value}</Text>
               <Text style={styles.statLabel}>{label}</Text>
             </Pressable>
           ))}
         </View>
-        <Text style={styles.opsSection}>Operate</Text>
-        <View style={styles.opsGrid}>
-          {ops.map((item) => (
-            <Pressable key={item.id} style={[styles.opsTile, { backgroundColor: item.wash }]} onPress={() => go(item.id)}>
-              <View style={[styles.opsIcon, { backgroundColor: item.ink }]}>
-                <Ionicons name={item.icon} size={18} color="#fff" />
-              </View>
-              <Text style={[styles.opsLabel, { color: item.ink }]}>{item.label}</Text>
-              <Text style={styles.opsCopy}>{item.copy}</Text>
-            </Pressable>
-          ))}
-        </View>
-        <View style={styles.signCard}>
-          <Text style={styles.signLabel}>Home sections</Text>
-          {sections.map((section) => {
-            const countIn = library.filter((item) => item.collectionId === section.collectionId).length;
-            return (
-              <Pressable key={section.id} style={styles.menuRow} onPress={() => openCollection(section.collectionId)}>
-                <Text style={styles.menuText}>{section.title}</Text>
-                <Text style={styles.menuGo}>{countIn}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
         {canRep(me, "charts") ? (
           <>
-            <DeskBars orders={orders} />
             <DeskDays orders={orders} />
+            <DeskBars orders={orders} />
+            <DeskCats orders={orders} library={library} />
             <DeskPlaces orders={orders} />
           </>
         ) : (
           <Text style={styles.orderLede}>Charts are off for this login. Ask the super admin for the charts permission.</Text>
         )}
+        {canRep(me, "orders") ? (
+          <View style={styles.signCard}>
+            <Text style={styles.signLabel}>Written today</Text>
+            {today.length === 0 ? (
+              <Text style={[styles.orderLede, { marginTop: 8 }]}>No order has been written yet today.</Text>
+            ) : (
+              today.slice(0, 6).map(orderCard)
+            )}
+          </View>
+        ) : null}
       </View>
     );
   } else if (tab === "showroom") {
@@ -2350,7 +2540,7 @@ function DeskHouse({
       <View style={{ gap: 12 }}>
         <Text style={styles.orderLede}>
           {role === "super"
-            ? "Sell shows the cloth to sales and customers. Hold keeps it for admin only, with an On hold label."
+            ? "Open a piece to Sell or Hold it. Held cloth stays hidden from sales and customers."
             : "Held cloth stays here with an On hold label. Sales and customers do not see it."}
         </Text>
         <TextInput
@@ -2377,7 +2567,7 @@ function DeskHouse({
     const shown = collectionId ? library.filter((item) => item.collectionId === collectionId) : library;
     body = (
       <View style={{ gap: 14 }}>
-        <Text style={styles.orderLede}>All sarees, gallery view, with the catalogue name on each photo.</Text>
+        <Text style={styles.orderLede}>Photo library of every saree. Open a picture to see the piece.</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
           <Pressable style={[styles.galleryChip, !collectionId && styles.galleryChipOn]} onPress={() => setCollectionId(null)}>
             <Text style={[styles.galleryChipText, !collectionId && styles.galleryChipTextOn]}>All · {library.length}</Text>
@@ -2423,11 +2613,9 @@ function DeskHouse({
         ) : (
           shown.map((order) => {
             const open = openOrderId === order.id;
-            const thumbs = (order.lines ?? []).map(linePhoto).filter((source): source is ImageSourcePropType => Boolean(source)).slice(0, 4);
             return (
               <Pressable key={order.id} style={styles.deskOrder} onPress={() => setOpenOrderId(open ? null : order.id)}>
-                <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
-                  <View style={{ flex: 1 }}>
+                <View style={{ flex: 1 }}>
                     <Text style={styles.lineName}>{order.code ? order.code : order.buyer}</Text>
                     <Text style={styles.muted}>{order.buyer}{order.shop ? ` · ${order.shop}` : ""}</Text>
                     <Text style={styles.muted}>
@@ -2436,17 +2624,21 @@ function DeskHouse({
                       {order.pin ? ` · Pin ${order.pin}` : ""}
                     </Text>
                     <Text style={styles.muted}>{writtenAt(new Date(order.at).getTime())}</Text>
-                  </View>
-                  {thumbs.length > 0 ? (
-                    <View style={{ flexDirection: "row", gap: 4 }}>
-                      {thumbs.map((source, index) => (
-                        <Image key={index} source={source} style={styles.pingThumb} resizeMode="cover" />
-                      ))}
-                    </View>
-                  ) : null}
                 </View>
-                {order.lines && order.lines.length > 0 ? (
-                  <Text style={styles.muted}>{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</Text>
+                {(order.lines ?? []).length > 0 ? (
+                  <View style={styles.orderShotRow}>
+                    {(order.lines ?? []).map((line, index) => {
+                      const photo = linePhoto(line);
+                      return (
+                        <OrderThumb
+                          key={`${order.id}-${index}`}
+                          photo={photo}
+                          name={`${line.name} × ${line.qty}`}
+                          onOpen={() => photo && setPeek({ source: photo, name: line.name })}
+                        />
+                      );
+                    })}
+                  </View>
                 ) : null}
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                   <Text style={styles.salePrice}>{inr(order.total)}</Text>
@@ -2454,17 +2646,11 @@ function DeskHouse({
                 </View>
                 {open ? (
                   <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: "#f0e6d6", paddingTop: 8 }}>
-                    {(order.lines ?? []).map((line, index) => {
-                      const photo = linePhoto(line);
-                      return (
-                        <View key={index} style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
-                          {photo ? <Image source={photo} style={[styles.pingThumb, { width: 34, height: 44 }]} resizeMode="cover" /> : null}
-                          <Text style={styles.muted}>
-                            {line.name} · {line.qty} × {inr(line.price)} = {inr(line.qty * line.price)}
-                          </Text>
-                        </View>
-                      );
-                    })}
+                    {(order.lines ?? []).map((line, index) => (
+                        <Text key={index} style={styles.muted}>
+                          {line.name} · {line.qty} × {inr(line.price)} = {inr(line.qty * line.price)}
+                        </Text>
+                    ))}
                     {order.address ? <Text style={styles.muted}>Address: {order.address}</Text> : null}
                     {order.note ? <Text style={styles.muted}>Note: {order.note}</Text> : null}
                     <Text style={styles.muted}>Code {order.code ?? order.id}</Text>
@@ -2552,7 +2738,7 @@ function DeskHouse({
         {canRep(me, "sections") ? (
         <>
         <Text style={styles.orderLede}>
-          Home bands on the sales and customer phones. Name a band and pick the category whose cloth fills it. Phones pick this up within a few seconds.
+          Home banners on the sales and customer phones. Name a banner and pick the category whose cloth fills it. Banner photos are set on the website Settings page.
         </Text>
         {secRows === null ? (
           <Text style={styles.orderLede}>Loading the bands…</Text>
@@ -2738,15 +2924,13 @@ function DeskHouse({
               const shots = (ping.lines ?? [])
                 .map((line) => {
                   const found = library.find((item) => item.id === line.id);
-                  if (found) return found.source;
+                  if (found) return { source: found.source, name: line.name, qty: line.qty };
                   if (line.photo) {
                     const uri = line.photo.startsWith("http") ? line.photo : `${houseOrigin()}${line.photo}`;
-                    return { uri } as ImageSourcePropType;
+                    return { source: { uri } as ImageSourcePropType, name: line.name, qty: line.qty };
                   }
-                  return null;
-                })
-                .filter((source): source is ImageSourcePropType => Boolean(source))
-                .slice(0, 3);
+                  return { source: null, name: line.name, qty: line.qty };
+                });
               return (
                 <Pressable key={ping.id} style={styles.pingCard} onPress={() => go("orders")}>
                   <View style={styles.pingHead}>
@@ -2762,10 +2946,17 @@ function DeskHouse({
                       <Ionicons name="close" size={16} color="#8d736c" />
                     </Pressable>
                   </View>
-                  <View style={styles.pingMeta}>
-                    {shots.map((source, index) => (
-                      <Image key={index} source={source} style={styles.pingThumb} resizeMode="cover" />
+                  <View style={styles.orderShotRow}>
+                    {shots.map((shot, index) => (
+                      <OrderThumb
+                        key={index}
+                        photo={shot.source}
+                        name={`${shot.name} × ${shot.qty}`}
+                        onOpen={() => shot.source && setPeek({ source: shot.source, name: shot.name })}
+                      />
                     ))}
+                  </View>
+                  <View style={styles.pingMeta}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.pingWho} numberOfLines={1}>
                         {ping.salesName}
@@ -2781,6 +2972,30 @@ function DeskHouse({
         ) : null}
         {body}
       </ScrollView>
+      {banner && canRep(me, "orders") ? (
+        <Pressable
+          style={styles.noticeBanner}
+          onPress={() => {
+            setBanner(null);
+            go("orders");
+          }}
+        >
+          <Ionicons name="notifications" size={18} color="#f0c869" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.noticeBannerTitle} numberOfLines={1}>
+              New order · {banner.buyer}
+            </Text>
+            <Text style={styles.noticeBannerBody} numberOfLines={1}>
+              {banner.salesName}
+              {banner.place || banner.shop ? ` · ${banner.place || banner.shop}` : ""} · {inr(banner.total)}
+            </Text>
+          </View>
+          <Pressable onPress={() => setBanner(null)} hitSlop={10}>
+            <Ionicons name="close" size={16} color="#fff" />
+          </Pressable>
+        </Pressable>
+      ) : null}
+      {peek ? <PhotoPeek source={peek.source} name={peek.name} onClose={() => setPeek(null)} /> : null}
       {keyboardUp ? null : (
       <View style={[styles.jewelTabs, width >= 700 && styles.jewelTabsTablet]}>
         {deskTabs.map((item) => {
@@ -2809,17 +3024,21 @@ function DeskBars({ orders }: { orders: { salesName: string; total: number }[] }
   const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]);
   const peak = Math.max(...rows.map((row) => row[1]), 1);
   const paints = ["#7a1f3f", "#b98d2f", "#1f7a4d", "#5b4a8a", "#2f5f8a", "#b5651d"];
-  if (rows.length === 0) return null;
   return (
     <View style={styles.chartCard}>
       <Text style={styles.kicker}>Booked by person</Text>
+      {rows.length === 0 ? <Text style={styles.orderLede}>The graph fills when an order is written.</Text> : null}
       {rows.map(([name, total], index) => (
-        <View key={name} style={styles.chartRow}>
-          <Text style={styles.chartName}>{name}</Text>
+        <View key={name} style={styles.chartBlock}>
+          <View style={styles.chartHead}>
+            <Text style={styles.chartNameWide} numberOfLines={1}>
+              {index + 1}. {name}
+            </Text>
+            <Text style={styles.chartValue}>{inr(total)}</Text>
+          </View>
           <View style={styles.chartTrack}>
             <View style={[styles.chartFill, { width: `${Math.max(8, (total / peak) * 100)}%`, backgroundColor: paints[index % paints.length] }]} />
           </View>
-          <Text style={styles.chartValue}>{inr(total)}</Text>
         </View>
       ))}
     </View>
@@ -2844,21 +3063,63 @@ function DeskDays({ orders }: { orders: DeskOrder[] }) {
     return rows;
   }, [orders]);
   const peak = Math.max(...days.map((day) => day.value), 1);
-  if (days.every((day) => day.value === 0)) return null;
+  const empty = days.every((day) => day.value === 0);
   return (
     <View style={styles.chartCard}>
       <Text style={styles.kicker}>Booked · last 7 days</Text>
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, height: 110, paddingTop: 8 }}>
-        {days.map((day) => (
-          <View key={day.label} style={{ flex: 1, alignItems: "center", gap: 4 }}>
-            <Text style={{ fontSize: 9, color: "#8d736c" }}>{day.value > 0 ? inr(day.value) : ""}</Text>
-            <View style={{ width: "70%", height: 64, justifyContent: "flex-end" }}>
-              <View style={{ height: `${Math.max(day.value > 0 ? 6 : 0, (day.value / peak) * 100)}%`, borderRadius: 6, backgroundColor: day.value > 0 ? "#7a1f3f" : "#eadfce" }} />
+      {empty ? <Text style={styles.orderLede}>The graph fills when an order is written.</Text> : null}
+      <View style={styles.chartPlot}>
+        {days.map((day, index) => (
+          <View key={`${day.label}-${index}`} style={styles.chartCol}>
+            <Text style={styles.chartTick}>{day.value > 0 ? inr(day.value) : ""}</Text>
+            <View style={styles.chartStem}>
+              <View
+                style={[
+                  styles.chartPillar,
+                  {
+                    height: `${Math.max(day.value > 0 ? 8 : 4, (day.value / peak) * 100)}%`,
+                    backgroundColor: index === days.length - 1 ? "#7a1f3f" : day.value > 0 ? "#b98d2f" : "#eadfce",
+                  },
+                ]}
+              />
             </View>
-            <Text style={{ fontSize: 10, color: "#8d736c" }}>{day.label}</Text>
+            <Text style={[styles.chartDay, index === days.length - 1 && styles.chartDayOn]}>{day.label}</Text>
           </View>
         ))}
       </View>
+    </View>
+  );
+}
+
+function DeskCats({ orders, library }: { orders: DeskOrder[]; library: Shot[] }) {
+  const totals = new Map<string, number>();
+  for (const order of orders) {
+    for (const line of order.lines ?? []) {
+      const shot = library.find((item) => item.id === line.id);
+      const name = shot?.collectionName || "Catalogue";
+      totals.set(name, (totals.get(name) ?? 0) + line.qty * line.price);
+    }
+  }
+  const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const peak = Math.max(...rows.map((row) => row[1]), 1);
+  const paints = ["#7a1f3f", "#b98d2f", "#3d5a80", "#3f6b4f", "#8a4b6b", "#b5651d"];
+  return (
+    <View style={styles.chartCard}>
+      <Text style={styles.kicker}>By catalogue</Text>
+      {rows.length === 0 ? <Text style={styles.orderLede}>The graph fills when an order is written.</Text> : null}
+      {rows.map(([name, total], index) => (
+        <View key={name} style={styles.chartBlock}>
+          <View style={styles.chartHead}>
+            <Text style={styles.chartNameWide} numberOfLines={1}>
+              {name}
+            </Text>
+            <Text style={styles.chartValue}>{inr(total)}</Text>
+          </View>
+          <View style={styles.chartTrack}>
+            <View style={[styles.chartFill, { width: `${Math.max(8, (total / peak) * 100)}%`, backgroundColor: paints[index % paints.length] }]} />
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -2871,17 +3132,21 @@ function DeskPlaces({ orders }: { orders: DeskOrder[] }) {
   }
   const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
   const peak = Math.max(...rows.map((row) => row[1]), 1);
-  if (rows.length === 0) return null;
   return (
     <View style={styles.chartCard}>
       <Text style={styles.kicker}>Top places</Text>
-      {rows.map(([place, total]) => (
-        <View key={place} style={styles.chartRow}>
-          <Text style={styles.chartName} numberOfLines={1}>{place}</Text>
-          <View style={styles.chartTrack}>
-            <View style={[styles.chartFill, { width: `${Math.max(8, (total / peak) * 100)}%` }]} />
+      {rows.length === 0 ? <Text style={styles.orderLede}>The graph fills when an order is written.</Text> : null}
+      {rows.map(([place, total], index) => (
+        <View key={place} style={styles.chartBlock}>
+          <View style={styles.chartHead}>
+            <Text style={styles.chartNameWide} numberOfLines={1}>
+              {place}
+            </Text>
+            <Text style={styles.chartValue}>{inr(total)}</Text>
           </View>
-          <Text style={styles.chartValue}>{inr(total)}</Text>
+          <View style={styles.chartTrack}>
+            <View style={[styles.chartFill, { width: `${Math.max(8, (total / peak) * 100)}%`, backgroundColor: index === 0 ? "#7a1f3f" : "#b98d2f" }]} />
+          </View>
         </View>
       ))}
     </View>
@@ -3052,7 +3317,7 @@ function SkeletonBand({ tile }: { tile: number }) {
         <View style={styles.skTitle} />
         <View style={styles.titleRule} />
       </View>
-      <View style={[styles.banner, tablet && styles.bannerTablet, { height: 180 }]}>
+      <View style={[styles.banner, tablet && styles.bannerTablet]}>
         <View style={styles.tileLoader}>
           <ShimmerFill width={width - (tablet ? 48 : 36)} />
         </View>
@@ -3063,6 +3328,44 @@ function SkeletonBand({ tile }: { tile: number }) {
         ))}
       </ScrollView>
     </View>
+  );
+}
+
+function OrderThumb({
+  photo,
+  name,
+  onOpen,
+}: {
+  photo: ImageSourcePropType | null;
+  name: string;
+  onOpen: () => void;
+}) {
+  return (
+    <Pressable style={styles.orderShotCard} onPress={onOpen} disabled={!photo}>
+      {photo ? <Image source={photo} style={styles.orderShotPhoto} resizeMode="cover" /> : <View style={styles.orderShotPhoto} />}
+      <Text style={styles.orderShotName} numberOfLines={2}>
+        {name}
+      </Text>
+    </Pressable>
+  );
+}
+
+function PhotoPeek({ source, name, onClose }: { source: ImageSourcePropType; name: string; onClose: () => void }) {
+  const { width, height } = useWindowDimensions();
+  return (
+    <Pressable style={styles.peekPage} onPress={onClose}>
+      <Image source={source} resizeMode="contain" style={{ width: width - 24, height: Math.round(height * 0.72) }} />
+      <Text style={styles.peekName}>{name}</Text>
+      <Text style={styles.peekHint}>Tap to close</Text>
+    </Pressable>
+  );
+}
+
+function LibraryTile({ item, tile, onOpen }: { item: Shot; tile: number; onOpen: () => void }) {
+  return (
+    <Pressable onPress={onOpen} style={{ width: tile, height: tile, backgroundColor: "#efe4da" }}>
+      <Image source={item.source} resizeMode="cover" style={{ width: "100%", height: "100%" }} />
+    </Pressable>
   );
 }
 
@@ -3131,6 +3434,9 @@ function ClothCard({
       </View>
       <View style={styles.dealBody}>
         <Pressable onPress={onOpen}>
+          <Text style={styles.galleryCat} numberOfLines={1}>
+            {item.collectionName}
+          </Text>
           <Text style={styles.tileName} numberOfLines={2}>
             {item.name}
           </Text>
@@ -3292,12 +3598,22 @@ const styles = StyleSheet.create({
   roleBadgeText: { color: "#5b4a8a", fontSize: 11, fontWeight: "700", letterSpacing: 0.6, textTransform: "uppercase" },
   historyPad: { paddingBottom: 40 },
   histCard: { backgroundColor: "#fff", borderRadius: 20, borderWidth: 1, borderColor: "#f0e6d6", padding: 16, marginHorizontal: 20, marginTop: 10, gap: 4 },
-  chartCard: { backgroundColor: "#fff", borderRadius: 20, borderWidth: 1, borderColor: "#f0e6d6", padding: 16, marginHorizontal: 20, marginTop: 8, gap: 10 },
+  chartCard: { backgroundColor: "#fffaf4", borderRadius: 22, borderWidth: 1, borderColor: "#ead7b4", padding: 16, gap: 12 },
   chartRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  chartBlock: { gap: 6 },
+  chartHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   chartName: { width: 72, fontSize: 14, color: "#16100d" },
-  chartTrack: { flex: 1, height: 14, borderRadius: 7, backgroundColor: "#e7dfd0", overflow: "hidden" },
-  chartFill: { height: "100%", borderRadius: 7, backgroundColor: "#7a1f3f" },
-  chartValue: { width: 78, textAlign: "right", fontSize: 13, color: "#6d6258" },
+  chartNameWide: { flex: 1, fontSize: 14, fontWeight: "700", color: "#33101f" },
+  chartTrack: { height: 12, borderRadius: 999, backgroundColor: "#f0e4d2", overflow: "hidden" },
+  chartFill: { height: "100%", borderRadius: 999, backgroundColor: "#7a1f3f" },
+  chartValue: { fontSize: 13, fontWeight: "700", color: "#7a1f3f" },
+  chartPlot: { flexDirection: "row", alignItems: "flex-end", gap: 8, height: 168, paddingTop: 4 },
+  chartCol: { flex: 1, alignItems: "center", gap: 6 },
+  chartTick: { fontSize: 9, color: "#8d736c", minHeight: 12, textAlign: "center" },
+  chartStem: { width: "72%", height: 112, justifyContent: "flex-end" },
+  chartPillar: { width: "100%", borderRadius: 10, minHeight: 4 },
+  chartDay: { fontSize: 11, color: "#8d736c", fontWeight: "600" },
+  chartDayOn: { color: "#7a1f3f" },
   deskPhoto: { width: "100%", height: 280, borderRadius: 12, marginBottom: 8, backgroundColor: "#f3eee4" },
   deskThumb: { width: 132, height: 168, borderRadius: 14, backgroundColor: "#efe4da" },
   deskOrder: { backgroundColor: "#fff", borderRadius: 18, borderWidth: 1, borderColor: "#f0e6d6", padding: 14, gap: 4 },
@@ -3313,7 +3629,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
-  opsHero: { borderRadius: 24, padding: 18, gap: 2, overflow: "hidden" },
+  opsHero: { borderRadius: 24, padding: 20, gap: 2, overflow: "hidden", borderWidth: 1, borderColor: "rgba(240,200,105,0.35)" },
   opsKicker: { color: "#f0c869", letterSpacing: 2.2, textTransform: "uppercase", fontSize: 11, fontWeight: "800" },
   opsMoney: { color: "#fff", fontFamily: serif, fontSize: 40, marginTop: 4 },
   opsSub: { color: "rgba(255,255,255,0.82)", fontSize: 13, marginTop: 4 },
@@ -3324,7 +3640,7 @@ const styles = StyleSheet.create({
   opsLabel: { fontSize: 16, fontWeight: "800" },
   opsCopy: { color: "#6d6258", fontSize: 12 },
   deskGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  deskCover: { width: "100%", height: 180, borderRadius: 14, backgroundColor: "#efe4da" },
+  deskCover: { width: "100%", height: 180, borderRadius: 16, backgroundColor: "#efe4da" },
   holdBadge: {
     position: "absolute",
     left: 8,
@@ -3439,7 +3755,7 @@ const styles = StyleSheet.create({
   kindWord: { fontFamily: serif, fontSize: 22, color: "#8a7b70" },
   kindLive: { color: "#16100d" },
   kindDot: { color: "#c4b39a", fontSize: 22 },
-  store: { flex: 1, backgroundColor: "#f8f3ec" },
+  store: { flex: 1, backgroundColor: "#f7f1e7" },
   jewelHead: {
     paddingTop: 52,
     paddingHorizontal: 18,
@@ -3521,7 +3837,7 @@ const styles = StyleSheet.create({
   wishEmptyTitle: { fontFamily: serif, fontSize: 28, color: "#7a1f3f", textAlign: "center" },
   wishEmptyCopy: { color: "#6d6258", fontSize: 15, lineHeight: 22, textAlign: "center" },
   wishGo: { paddingHorizontal: 22, marginTop: 8 },
-  searchWrap: { backgroundColor: "#f6f1eb", paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4 },
+  searchWrap: { backgroundColor: "#f7f1e7", paddingHorizontal: 18, paddingTop: 6, paddingBottom: 4 },
   searchBox: {
     height: 48,
     borderRadius: 24,
@@ -3573,9 +3889,10 @@ const styles = StyleSheet.create({
   kindPhotoTablet: { height: 240 },
   kindShade: { position: "absolute", left: 0, right: 0, bottom: 0, height: 56, backgroundColor: "rgba(60,16,24,0.45)" },
   kindLabel: { position: "absolute", left: 10, right: 10, bottom: 14, textAlign: "center", fontSize: 14, fontWeight: "800", letterSpacing: 2.2, color: "#fff" },
-  banner: { marginHorizontal: 18, height: 244, borderRadius: 24, overflow: "hidden", backgroundColor: "#4a1c18" },
-  bannerTablet: { height: 320, marginHorizontal: 24 },
-  bannerScrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 110, backgroundColor: "rgba(40,12,16,0.38)" },
+  bannerBlock: { marginTop: 16 },
+  banner: { marginHorizontal: 18, height: 268, borderRadius: 28, overflow: "hidden", backgroundColor: "#4a1c18" },
+  bannerTablet: { height: 340, marginHorizontal: 24 },
+  bannerScrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 128, backgroundColor: "rgba(28,8,12,0.48)" },
   bannerGlow: { position: "absolute", top: -70, right: -30, width: 210, height: 210, borderRadius: 105, backgroundColor: "rgba(233,196,106,0.28)" },
   bannerCopy: { position: "absolute", left: 16, right: 16, bottom: 16 },
   bannerTitle: { color: "#7a1f3f", fontFamily: serif, fontSize: 28, fontWeight: "700" },
@@ -3625,25 +3942,54 @@ const styles = StyleSheet.create({
   viewAllText: { color: "#7a1f3f", fontSize: 15, fontWeight: "700" },
   bandCard: {
     marginHorizontal: 18,
-    marginTop: 12,
+    marginTop: 14,
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    backgroundColor: "#fff",
-    borderRadius: 18,
+    gap: 14,
+    backgroundColor: "#fffaf4",
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: "#f0e6d6",
+    borderColor: "#ead7b4",
     padding: 10,
     shadowColor: "#33101f",
-    shadowOpacity: 0.07,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 2,
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 3,
   },
-  bandCover: { width: 64, height: 64, borderRadius: 14, overflow: "hidden", backgroundColor: "#f4efe6", borderWidth: 2, borderColor: "#ead9b8" },
+  bandCover: { width: 78, height: 104, borderRadius: 16, overflow: "hidden", backgroundColor: "#f4efe6", borderWidth: 1, borderColor: "#e8c87a" },
   bandInfo: { flex: 1 },
-  bandTitle: { color: "#38221e", fontFamily: serif, fontSize: 17 },
-  bandCount: { color: "#8d736c", fontSize: 12, marginTop: 2 },
+  bandKicker: { color: "#b98d2f", fontSize: 10, letterSpacing: 1.4, textTransform: "uppercase", fontWeight: "700", marginBottom: 3 },
+  bandTitle: { color: "#3a1020", fontFamily: serif, fontSize: 20 },
+  bandCount: { color: "#8d736c", fontSize: 12, marginTop: 4 },
+  bandGo: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "#f6efe4",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  libraryHead: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 10, backgroundColor: "#f7f1e7" },
+  libraryKicker: { color: "#b98d2f", fontSize: 11, letterSpacing: 1.6, textTransform: "uppercase", fontWeight: "700" },
+  libraryTitle: { color: "#3a1020", fontFamily: serif, fontSize: 26, marginTop: 4 },
+  libraryHint: { color: "#8d736c", fontSize: 12, marginTop: 4 },
+  libraryBack: { color: "#7a1f3f", fontSize: 14, fontWeight: "700", marginBottom: 8 },
+  modeToggle: { flexDirection: "row", gap: 8, marginTop: 12 },
+  modeBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "#e8c87a",
+    backgroundColor: "#fffaf4",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  modeBtnOn: { backgroundColor: "#7a1f3f", borderColor: "#7a1f3f" },
+  modeBtnText: { color: "#7a1f3f", fontSize: 13, fontWeight: "700" },
+  modeBtnTextOn: { color: "#fff" },
   trendFlag: {
     flexDirection: "row",
     alignItems: "center",
@@ -3655,6 +4001,27 @@ const styles = StyleSheet.create({
   },
   trendFlagText: { color: "#f0c869", fontSize: 10, fontWeight: "700" },
   trendRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10, paddingVertical: 4 },
+  noticeBanner: {
+    position: "absolute",
+    left: 14,
+    right: 14,
+    top: 108,
+    zIndex: 30,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#3a1020",
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    shadowColor: "#1b1012",
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 8,
+  },
+  noticeBannerTitle: { color: "#fff", fontWeight: "800", fontSize: 14 },
+  noticeBannerBody: { color: "rgba(255,255,255,0.78)", fontSize: 12, marginTop: 2 },
   pingCard: {
     backgroundColor: "#fff",
     borderRadius: 16,
@@ -3675,6 +4042,25 @@ const styles = StyleSheet.create({
   pingWho: { color: "#7a3a42", fontSize: 13 },
   pingMeta: { flexDirection: "row", alignItems: "center", gap: 10 },
   pingThumb: { width: 44, height: 56, borderRadius: 10, backgroundColor: "#f4efe6" },
+  orderShot: { gap: 8, marginTop: 10 },
+  orderShotRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
+  orderShotCard: { width: 56 },
+  orderShotPhoto: { width: 56, height: 72, borderRadius: 8, backgroundColor: "#f4efe6" },
+  orderShotName: { marginTop: 4, fontSize: 10, fontWeight: "700", color: "#33101f" },
+  peekPage: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
+    backgroundColor: "rgba(20,10,14,0.94)",
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 40,
+    paddingHorizontal: 12,
+  },
+  peekName: { marginTop: 12, color: "#fff", fontWeight: "700", fontSize: 16, textAlign: "center" },
+  peekHint: { marginTop: 6, color: "rgba(255,255,255,0.7)", fontSize: 13 },
   pingTotal: { color: "#b98d2f", fontWeight: "800", fontSize: 16, marginTop: 2 },
   tabOn: { color: "#7a1f3f" },
   shopBar: {
@@ -3699,20 +4085,22 @@ const styles = StyleSheet.create({
   shopTabMark: { fontSize: 15, fontWeight: "700", color: "#5c463f" },
   shopTabText: { fontSize: 11, color: "#8d736c" },
   sectionRail: { paddingHorizontal: 12, gap: 10, paddingTop: 10 },
-  railLabel: { marginTop: 24, marginBottom: 4, paddingHorizontal: 18, color: "#7a1f3f", fontFamily: serif, fontSize: 20 },
+  railLabel: { marginTop: 22, marginBottom: 6, paddingHorizontal: 18, color: "#7a1f3f", fontFamily: serif, fontSize: 22 },
   railLabelTablet: { paddingHorizontal: 24 },
   albums: { paddingHorizontal: 18, gap: 14, paddingTop: 8, paddingBottom: 4 },
   albumsTablet: { paddingHorizontal: 24 },
-  album: { width: 64, height: 64, borderRadius: 32, overflow: "hidden", backgroundColor: "#f4efe6", borderWidth: 2, borderColor: "#eadfd0" },
+  album: { width: 72, height: 72, borderRadius: 36, overflow: "hidden", backgroundColor: "#f4efe6", borderWidth: 2, borderColor: "#e8c87a" },
   albumPhoto: { width: "100%", height: "100%" },
-  albumOn: { borderWidth: 2, borderColor: "#111111" },
-  albumName: { width: 64, marginTop: 6, fontSize: 11, lineHeight: 14, textAlign: "center", color: "#4a3a33" },
+  albumOn: { borderWidth: 2, borderColor: "#7a1f3f" },
+  albumName: { width: 72, marginTop: 7, fontSize: 12, lineHeight: 15, textAlign: "center", color: "#4a3a33" },
   emptyAlbum: { color: "#6d6258", paddingHorizontal: 20, paddingTop: 28, fontSize: 15 },
   albumNameOn: { color: "#16100d" },
-  grid: { paddingBottom: 110, backgroundColor: "#f6f1eb" },
+  grid: { paddingBottom: 110, backgroundColor: "#f7f1e7" },
   gridKeypad: { paddingBottom: 24 },
   gridRow: { gap: 12, paddingHorizontal: 16, marginTop: 12 },
   gridRowTablet: { paddingHorizontal: 24 },
+  libraryGrid: { paddingBottom: 110, backgroundColor: "#f7f1e7" },
+  libraryRow: { gap: 2, marginTop: 2 },
   dealCard: {
     backgroundColor: "#fff",
     borderRadius: 18,

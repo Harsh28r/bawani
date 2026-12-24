@@ -34,6 +34,7 @@ const ROLE_PERMS: Record<string, Permission[]> = {
 
 export function canRep(person: { role: string; perms?: Permission[] } | null | undefined, perm: Permission) {
   if (!person) return false;
+  if (person.role === "super") return true;
   if (person.perms) return person.perms.includes(perm);
   return ROLE_PERMS[person.role]?.includes(perm) ?? false;
 }
@@ -158,7 +159,7 @@ export async function sendFieldOrder(order: {
   pin: string;
   place: string;
   note: string;
-  lines: { id: string; name: string; qty: number; price: number }[];
+  lines: { id: string; name: string; qty: number; price: number; photo?: string }[];
   total: number;
   lat: number;
   lng: number;
@@ -191,6 +192,7 @@ export type HouseSection = {
   trending?: boolean;
   font?: "serif" | "italic" | "sans" | "display";
   color?: string;
+  photo?: string;
 };
 
 export const fallbackSections: HouseSection[] = [
@@ -235,6 +237,7 @@ export async function loadHouse() {
               trending: item.trending === true,
               font: item.font,
               color: item.color,
+              photo: item.photo,
             }))
             .slice(0, 8)
         : [];

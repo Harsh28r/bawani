@@ -92,7 +92,7 @@ function asList(value: string | string[] | undefined, fallback: string[]) {
   return fallback;
 }
 
-async function savePhotoBlob(dataUrl: string) {
+export async function savePhotoBlob(dataUrl: string) {
   const match = /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(dataUrl);
   if (!match) throw new Error("Add a photo of the cloth.");
   const buffer = Buffer.from(match[2], "base64");

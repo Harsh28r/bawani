@@ -37,16 +37,15 @@ export default function Gate() {
         <p className="gate-kicker">Shree Bhavani Sari</p>
         <div>
           <h1>Bhavani</h1>
-          <p>
-            Sign in with the mobile number registered with us, then your 4-digit PIN.
-            Sales and customers open the showroom. The desk team opens the floor.
-          </p>
+          <blockquote className="gate-quote">
+            Sarees from Surat, shown the way the shop will sell them.
+          </blockquote>
         </div>
         <p className="gate-foot">Surat · sarees</p>
       </section>
       <section className="gate-list">
         <h2>Welcome back</h2>
-        <p className="gate-count">Your phone number is your login. No ID to remember.</p>
+        <p className="gate-count">Use the mobile number registered with the house, then your PIN.</p>
         <form className="gate-form" onSubmit={submit}>
           <label className="field">
             <span>Mobile number</span>

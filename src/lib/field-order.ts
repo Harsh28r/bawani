@@ -1,4 +1,4 @@
-export type FieldLine = { id: string; name: string; qty: number; price: number };
+export type FieldLine = { id: string; name: string; qty: number; price: number; photo?: string };
 
 export type FieldOrder = {
   id: string;

@@ -27,7 +27,7 @@ function previewStyle(font: SectionFont, color: string): CSSProperties {
   };
 }
 
-type SectionRow = { id: string; title: string; collectionId: string; trending?: boolean; font?: SectionFont; color?: string };
+type SectionRow = { id: string; title: string; collectionId: string; trending?: boolean; font?: SectionFont; color?: string; photo?: string };
 
 function HomeSections({ collections }: { collections: { id: string; name: string; kind: string }[] }) {
   const [rows, setRows] = useState<SectionRow[] | null>(null);
@@ -66,7 +66,7 @@ function HomeSections({ collections }: { collections: { id: string; name: string
       };
       if (!response.ok) throw new Error(body.error || "Could not save the sections.");
       setRows(body.sections ?? rows);
-      setNote("Saved. The sales phone shows these sections.");
+      setNote("Saved. The phones show these home banners.");
     } catch (reason) {
       setNote(reason instanceof Error ? reason.message : "Could not save the sections.");
     } finally {
@@ -78,8 +78,8 @@ function HomeSections({ collections }: { collections: { id: string; name: string
   return (
     <form className="panel" onSubmit={(event) => void save(event)}>
       <div className="panel-head">
-        <h2>App home sections</h2>
-        <p>Bands on the sales phone. Add, rename, or remove a band, and point it at a category. The cloth in that category fills the band.</p>
+        <h2>App home banners</h2>
+        <p>Each home section is a banner on the sales and customer phones. Name it, pick the cloth category, and drop a banner photo. If you skip the photo, the first cloth in that category fills the banner.</p>
       </div>
       {rows.map((row, index) => {
         const font = row.font && sectionFonts.includes(row.font) ? row.font : "serif";
@@ -99,6 +99,33 @@ function HomeSections({ collections }: { collections: { id: string; name: string
                 Remove
               </button>
             </div>
+            <PhotoDrop
+              count={row.photo ? 1 : 0}
+              onFiles={(files) => {
+                void readPhotoFiles(files)
+                  .then((photos) => {
+                    const photo = photos[0];
+                    if (!photo) return;
+                    setRows((current) => current?.map((item, at) => (at === index ? { ...item, photo } : item)) ?? current);
+                    setNote(null);
+                  })
+                  .catch((reason) => {
+                    setNote(reason instanceof Error ? reason.message : "Could not read this banner photo.");
+                  });
+              }}
+            />
+            {row.photo ? (
+              <div className="banner-preview">
+                <img src={row.photo} alt="" />
+                <button
+                  type="button"
+                  className="btn quiet small"
+                  onClick={() => setRows((current) => current?.map((item, at) => (at === index ? { ...item, photo: "" } : item)) ?? current)}
+                >
+                  Use cloth photo
+                </button>
+              </div>
+            ) : null}
             <div className="form-grid">
               <label className="field">
                 <span>Section name</span>
@@ -184,7 +211,7 @@ function HomeSections({ collections }: { collections: { id: string; name: string
         onClick={() =>
           setRows((current) => [
             ...(current ?? []),
-            { id: `s${Date.now().toString(36)}`, title: "", collectionId: collections[0]?.id ?? "", font: "serif", color: "#7a1f3f" },
+            { id: `s${Date.now().toString(36)}`, title: "", collectionId: collections[0]?.id ?? "", font: "serif", color: "#7a1f3f", photo: "" },
           ])
         }
       >
@@ -192,7 +219,7 @@ function HomeSections({ collections }: { collections: { id: string; name: string
       </button>
       {note ? <p className="lede">{note}</p> : null}
       <button className="btn primary" type="submit" disabled={saving}>
-        {saving ? "Saving" : "Save sections"}
+        {saving ? "Saving" : "Save banners"}
       </button>
     </form>
   );
@@ -306,7 +333,7 @@ export function SettingsView() {
       <header className="page-head">
         <p className="eyebrow">Desk</p>
         <h1>Settings</h1>
-        <p className="lede">Upload cloth from this computer, and choose the bands the sales phone shows at home.</p>
+        <p className="lede">Upload cloth from this computer, and set the home banners the phones show first.</p>
       </header>
       {canUpload ? (
         <form className="panel" onSubmit={uploadPiece}>

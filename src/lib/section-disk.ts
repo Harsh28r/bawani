@@ -1,3 +1,4 @@
+import { savePhotoBlob } from "./catalog-disk";
 import { houseDb } from "./mongo";
 import { shopCategories } from "./shop-categories";
 import { sectionColors, sectionFonts, type SectionFont } from "./section-style";
@@ -11,6 +12,7 @@ export type HomeSection = {
   trending?: boolean;
   font?: SectionFont;
   color?: string;
+  photo?: string;
 };
 
 export const defaultSections: HomeSection[] = [
@@ -32,7 +34,16 @@ function clean(input: unknown): HomeSection[] {
       if (!title || !collectionId) return null;
       const font = sectionFonts.includes(row.font as SectionFont) ? (row.font as SectionFont) : "serif";
       const color = sectionColors.includes(row.color as (typeof sectionColors)[number]) ? row.color : "#7a1f3f";
-      return { id: row.id?.trim() || `s${index + 1}`, title, collectionId, trending: row.trending === true, font, color };
+      const photo = typeof row.photo === "string" ? row.photo.trim() : "";
+      return {
+        id: row.id?.trim() || `s${index + 1}`,
+        title,
+        collectionId,
+        trending: row.trending === true,
+        font,
+        color,
+        ...(photo ? { photo } : {}),
+      };
     })
     .filter((item): item is HomeSection => Boolean(item))
     .slice(0, 8);
@@ -65,6 +76,9 @@ export async function readSections(): Promise<HomeSection[]> {
 
 export async function saveSections(input: unknown): Promise<HomeSection[]> {
   const items = clean(input);
+  for (const item of items) {
+    if (item.photo?.startsWith("data:image")) item.photo = await savePhotoBlob(item.photo);
+  }
   const home = (await houseDb()).collection<SectionDoc>("home");
   await home.updateOne({ _id: "sections" }, { $set: { items } }, { upsert: true });
   return items;

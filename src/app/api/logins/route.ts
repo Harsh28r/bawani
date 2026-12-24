@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { deleteLogin, findLogin, listLogins, saveLogin, saveRolePerms, type RolePerms } from "@/lib/login-disk";
 import { houseKeyOk } from "@/lib/house-key";
+import { SESSION_COOKIE, sessionCookieOptions, signSession } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,9 @@ export async function POST(request: Request) {
     if (!found) {
       return NextResponse.json({ error: "That phone number and PIN do not match." }, { status: 401, headers });
     }
-    return NextResponse.json(found, { headers });
+    const response = NextResponse.json(found, { headers });
+    response.cookies.set(SESSION_COOKIE, signSession(found.person.id), sessionCookieOptions());
+    return response;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not check this login.";
     return NextResponse.json({ error: message }, { status: 503, headers });

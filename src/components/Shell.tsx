@@ -19,17 +19,6 @@ type Note = {
   at: string;
 };
 
-const CLEARED_KEY = "sutra-notices-cleared";
-
-function readCleared(): Set<string> {
-  try {
-    const raw = localStorage.getItem(CLEARED_KEY);
-    const list = raw ? (JSON.parse(raw) as string[]) : [];
-    return new Set(Array.isArray(list) ? list : []);
-  } catch {
-    return new Set();
-  }
-}
 
 function VersionWatch() {
   const [update, setUpdate] = useState(false);
@@ -75,7 +64,7 @@ function VersionWatch() {
 const LINKS: { href: string; label: string; desk: boolean; perm?: Permission }[] = [
   { href: "/floor", label: "Floor", desk: true },
   { href: "/showroom", label: "Showroom", desk: false, perm: "catalog" },
-  { href: "/collections", label: "Collections", desk: true, perm: "upload" },
+  { href: "/collections", label: "Collections", desk: true, perm: "catalog" },
   { href: "/orders", label: "Orders", desk: false, perm: "orders" },
   { href: "/places", label: "Places", desk: true, perm: "places" },
   { href: "/team", label: "Team", desk: true, perm: "team" },
@@ -91,7 +80,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [alerts, setAlerts] = useState<FieldOrder[]>([]);
   const [notes, setNotes] = useState<Note[]>([]);
   const [bellOpen, setBellOpen] = useState(false);
-  const [cleared, setCleared] = useState<Set<string>>(readCleared);
+  const [cleared, setCleared] = useState<Set<string>>(new Set());
   const seen = useRef<Set<string> | null>(null);
   const statuses = useRef<Map<string, string>>(new Map());
   const bellRef = useRef<HTMLDivElement | null>(null);
@@ -208,11 +197,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
     setCleared((current) => {
       const next = new Set(current);
       next.add(id);
-      try {
-        localStorage.setItem(CLEARED_KEY, JSON.stringify([...next].slice(-300)));
-      } catch {
-        /* keep it in memory */
-      }
       return next;
     });
   }
@@ -222,11 +206,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
       setCleared((prev) => {
         const next = new Set(prev);
         current.forEach((note) => next.add(note.id));
-        try {
-          localStorage.setItem(CLEARED_KEY, JSON.stringify([...next].slice(-300)));
-        } catch {
-          /* keep it in memory */
-        }
         return next;
       });
       return current;
@@ -252,7 +231,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready) return;
     if (!session) {
-      localStorage.removeItem("sutra-session");
       if (pathname !== "/") router.replace("/");
       return;
     }

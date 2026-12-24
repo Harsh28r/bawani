@@ -75,6 +75,7 @@ export const ROLE_PERMS: Record<Role, Permission[]> = {
 
 export function can(person: { role: Role; perms?: Permission[] } | null | undefined, perm: Permission) {
   if (!person) return false;
+  if (person.role === "super") return true;
   if (person.perms) return person.perms.includes(perm);
   return ROLE_PERMS[person.role]?.includes(perm) ?? false;
 }

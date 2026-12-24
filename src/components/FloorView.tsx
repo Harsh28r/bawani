@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PhotoPeek } from "@/components/PhotoPeek";
 import { useMemo, useState } from "react";
 import { MapSlot } from "@/components/MapSlot";
 import { ago, can, inr, isToday, kmBetween, lineTotal, modeLabel, pinColor, statusLabel } from "@/lib/format";
@@ -68,8 +69,8 @@ function BarChart({ kicker, rows }: { kicker: string; rows: { label: string; val
               <i
                 className="chart-bar"
                 style={{
-                  height: `${Math.max(row.value > 0 ? 6 : 0, (row.value / peak) * 100)}%`,
-                  background: index === 0 ? "var(--maroon)" : index % 2 === 0 ? "var(--leaf)" : "var(--gold)",
+                  height: `${Math.max(row.value > 0 ? 8 : 0, (row.value / peak) * 100)}%`,
+                  background: index === 0 ? "var(--maroon)" : index % 2 === 0 ? "#3d5a80" : "var(--gold)",
                 }}
               />
             </span>
@@ -203,71 +204,27 @@ export function FloorView() {
 
   return (
     <div className="floor">
-      <header className="page-head">
+      <header className="floor-hero">
         <p className="eyebrow">Surat · live {clock}</p>
         <h1>The floor</h1>
+        <p className="floor-hero-money">{inr(booked)}</p>
         <p className="lede">
-          {visiting} with a customer · {moving} between shops · {idle} at a stop. {inr(booked)} written today
-          across {today.length} {today.length === 1 ? "order" : "orders"}.
+          {today.length} {today.length === 1 ? "order" : "orders"} today · {visiting} with a customer · {moving} between shops · {idle} at a stop.
         </p>
       </header>
-      <div className="floor-grid">
-        <div>
-          <MapSlot
-            pins={sales.map((person, index) => {
-              const ping = pings.find((item) => item.salesId === person.id);
-              return {
-                id: person.id,
-                lat: ping?.lat ?? SURAT.lat,
-                lng: ping?.lng ?? SURAT.lng,
-                color: pinColor(index),
-                title: person.name,
-                detail: ping ? `${ping.place} · ${modeLabel(ping.mode)}` : person.area,
-                live: ping?.live,
-                radius: 9,
-              };
-            })}
-            focus={focus}
-          />
-          <p className="map-note">
-            The ten move along today’s Surat calls. Open a sales person in another window and their phone
-            replaces that route with a real location.
-            {far ? (
-              <button
-                type="button"
-                className="text-btn"
-                onClick={() => setFocus({ lat: far.lat, lng: far.lng, token: Date.now() })}
-              >
-                Jump to the live pin
-              </button>
-            ) : null}
-          </p>
-        </div>
-        <aside className="roster">
-          <p className="eyebrow">On the road</p>
-          {ranked.map((ping) => {
-            const person = sales.find((item) => item.id === ping.salesId);
-            if (!person) return null;
-            const mine = orders.filter((order) => order.salesId === person.id && isToday(order.at));
-            const take = mine.reduce((sum, order) => sum + lineTotal(order.lines), 0);
-            return (
-              <Link key={person.id} href={`/team/${person.id}`} className="person-row">
-                <i className={ping.live ? "pulse live" : "pulse"} data-mode={ping.mode} />
-                <span>
-                  <strong>{person.name}</strong>
-                  <small>
-                    {ping.place}
-                    {ping.live ? " · live" : ""}
-                  </small>
-                </span>
-                <em>
-                  {modeLabel(ping.mode)}
-                  <small>{inr(take)}</small>
-                </em>
-              </Link>
-            );
-          })}
-        </aside>
+      <div className="floor-stats">
+        <article>
+          <strong>{today.length}</strong>
+          <span>Orders today</span>
+        </article>
+        <article>
+          <strong>{inr(booked)}</strong>
+          <span>Written today</span>
+        </article>
+        <article>
+          <strong>{visiting + moving + idle}</strong>
+          <span>On the road</span>
+        </article>
       </div>
       {showCharts ? (
       <section className="report">
@@ -424,11 +381,21 @@ export function FloorView() {
             const person = people.find((item) => item.id === order.salesId);
             return (
               <article key={order.id} className="slip">
+                <div className="order-photos">
+                  {order.lines.map((line) => {
+                    const product = products.find((item) => item.id === line.productId);
+                    const photo = line.photo || product?.photo;
+                    return photo ? (
+                      <PhotoPeek key={`${order.id}-${line.productId}`} src={photo} alt={line.name} width={56} height={72} />
+                    ) : null;
+                  })}
+                </div>
                 <span>{order.code}</span>
                 <strong>{inr(lineTotal(order.lines))}</strong>
                 <p>
                   {person?.name ?? "Sales"} at {order.place}
                 </p>
+                <small>{order.lines.map((line) => `${line.name} × ${line.qty}`).join(" · ")}</small>
                 <small>{ago(order.at)}</small>
               </article>
             );
@@ -436,6 +403,64 @@ export function FloorView() {
         </div>
       </section>
       ) : null}
+      <div className="floor-grid">
+        <div>
+          <MapSlot
+            pins={sales.map((person, index) => {
+              const ping = pings.find((item) => item.salesId === person.id);
+              return {
+                id: person.id,
+                lat: ping?.lat ?? SURAT.lat,
+                lng: ping?.lng ?? SURAT.lng,
+                color: pinColor(index),
+                title: person.name,
+                detail: ping ? `${ping.place} · ${modeLabel(ping.mode)}` : person.area,
+                live: ping?.live,
+                radius: 9,
+              };
+            })}
+            focus={focus}
+          />
+          <p className="map-note">
+            The ten move along today’s Surat calls. Open a sales person in another window and their phone
+            replaces that route with a real location.
+            {far ? (
+              <button
+                type="button"
+                className="text-btn"
+                onClick={() => setFocus({ lat: far.lat, lng: far.lng, token: Date.now() })}
+              >
+                Jump to the live pin
+              </button>
+            ) : null}
+          </p>
+        </div>
+        <aside className="roster">
+          <p className="eyebrow">On the road</p>
+          {ranked.map((ping) => {
+            const person = sales.find((item) => item.id === ping.salesId);
+            if (!person) return null;
+            const mine = orders.filter((order) => order.salesId === person.id && isToday(order.at));
+            const take = mine.reduce((sum, order) => sum + lineTotal(order.lines), 0);
+            return (
+              <Link key={person.id} href={`/team/${person.id}`} className="person-row">
+                <i className={ping.live ? "pulse live" : "pulse"} data-mode={ping.mode} />
+                <span>
+                  <strong>{person.name}</strong>
+                  <small>
+                    {ping.place}
+                    {ping.live ? " · live" : ""}
+                  </small>
+                </span>
+                <em>
+                  {modeLabel(ping.mode)}
+                  <small>{inr(take)}</small>
+                </em>
+              </Link>
+            );
+          })}
+        </aside>
+      </div>
     </div>
   );
 }

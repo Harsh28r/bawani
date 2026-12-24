@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import { useState } from "react";
+import { PhotoPeek } from "@/components/PhotoPeek";
 import { ago, can, inr, isFieldRole, lineTotal, nextStatus, statusLabel } from "@/lib/format";
 import { useHouse } from "@/lib/store";
 import type { OrderStatus } from "@/lib/types";
@@ -90,13 +90,22 @@ export function OrdersView() {
                   {order.place} · {sales?.name}
                   {order.note ? ` · ${order.note}` : ""}
                 </p>
-                <p className="line-names">{order.lines.map((line) => `${line.name} × ${line.qty}`).join("  ·  ")}</p>
                 <div className="order-photos">
                   {order.lines.map((line) => {
                     const product = products.find((item) => item.id === line.productId);
-                    return product?.photo ? (
-                      <Image key={`${order.id}-${line.productId}`} src={product.photo} alt={line.name} width={44} height={56} unoptimized />
-                    ) : null;
+                    const photo = line.photo || product?.photo;
+                    return (
+                      <figure key={`${order.id}-${line.productId}`}>
+                        {photo ? (
+                          <PhotoPeek src={photo} alt={line.name} width={56} height={72} />
+                        ) : (
+                          <span className="order-photo-miss">{line.name.slice(0, 1)}</span>
+                        )}
+                        <figcaption>
+                          {line.name} × {line.qty}
+                        </figcaption>
+                      </figure>
+                    );
                   })}
                 </div>
               </div>

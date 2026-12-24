@@ -90,6 +90,7 @@ export interface OrderLine {
   name: string;
   qty: number;
   price: number;
+  photo?: string;
 }
 
 export interface Order {
