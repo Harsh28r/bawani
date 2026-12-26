@@ -41,6 +41,21 @@ export function CollectionDesk({ id }: { id: string }) {
     ];
   }, [collection]);
 
+  const housePhotos = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const product of products) {
+      const srcs = product.photos?.length ? product.photos : product.photo ? [product.photo] : [];
+      for (const src of srcs) {
+        if (!src || src.startsWith("data:") || seen.has(src)) continue;
+        seen.add(src);
+        list.push(src);
+        if (list.length >= 48) return list;
+      }
+    }
+    return list;
+  }, [products]);
+
   if (!collection) {
     return (
       <div className="page-head">
@@ -137,6 +152,19 @@ export function CollectionDesk({ id }: { id: string }) {
     }
   }
 
+  function toggleReuse(src: string) {
+    setPhotos((current) => (current.includes(src) ? current.filter((item) => item !== src) : [...current, src]));
+    setError(null);
+  }
+
+  function reusePhotos(product: (typeof pieces)[number]) {
+    const next = product.photos?.length ? product.photos : product.photo ? [product.photo] : [];
+    if (!next.length) return;
+    setPhotos([...next]);
+    setError(null);
+    setOpen(true);
+  }
+
   async function addMore(productId: string, files: FileList | undefined) {
     if (!files?.length) return;
     const product = pieces.find((item) => item.id === productId);
@@ -206,6 +234,24 @@ export function CollectionDesk({ id }: { id: string }) {
               {photos.map((src, index) => (
                 <img key={`${src.slice(0, 24)}-${index}`} src={src} alt="" />
               ))}
+            </div>
+          ) : null}
+          {housePhotos.length > 0 ? (
+            <div className="reuse-block">
+              <p className="reuse-label">Or pick a photo already in the house — the same photo can sit on many pieces.</p>
+              <div className="photo-row">
+                {housePhotos.map((src) => (
+                  <button
+                    key={src}
+                    type="button"
+                    className={`reuse-pick${photos.includes(src) ? " on" : ""}`}
+                    onClick={() => toggleReuse(src)}
+                    title="Use this photo"
+                  >
+                    <img src={src} alt="" />
+                  </button>
+                ))}
+              </div>
             </div>
           ) : null}
           <div className="form-grid">
@@ -290,6 +336,11 @@ export function CollectionDesk({ id }: { id: string }) {
                     }}
                   />
                 </label>
+              ) : null}
+              {canUpload ? (
+                <button type="button" className="text-btn" onClick={() => reusePhotos(product)}>
+                  Same photos, new piece
+                </button>
               ) : null}
             </div>
           </article>

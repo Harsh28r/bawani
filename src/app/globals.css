@@ -757,6 +757,19 @@ img { max-width: 100%; display: block; }
   opacity: 0;
   cursor: pointer;
 }
+.reuse-block { margin-top: 12px; }
+.reuse-label { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+.reuse-pick {
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: none;
+  cursor: pointer;
+  flex: none;
+  opacity: 0.75;
+}
+.reuse-pick:hover { opacity: 1; }
+.reuse-pick.on { border-color: var(--maroon); opacity: 1; }
 .photo-replace { position: relative; display: inline-block; margin-top: 6px; cursor: pointer; }
 .photo-replace input {
   position: absolute;

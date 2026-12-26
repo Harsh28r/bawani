@@ -11,7 +11,7 @@ export function shrinkImage(file: File) {
     const url = URL.createObjectURL(file);
     const image = new Image();
     image.onload = () => {
-      const scale = Math.min(1, 720 / Math.max(image.width, image.height));
+      const scale = Math.min(1, 1600 / Math.max(image.width, image.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(image.width * scale));
       canvas.height = Math.max(1, Math.round(image.height * scale));
@@ -23,7 +23,7 @@ export function shrinkImage(file: File) {
       }
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(url);
-      resolve(canvas.toDataURL("image/jpeg", 0.72));
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
     };
     image.onerror = () => {
       URL.revokeObjectURL(url);

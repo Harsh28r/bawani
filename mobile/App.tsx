@@ -1,6 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useAudioPlayer } from "expo-audio";
 import { LinearGradient } from "expo-linear-gradient";
+import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import * as Location from "expo-location";
 import * as FileSystem from "expo-file-system/legacy";
@@ -57,6 +58,7 @@ type DeskOrder = {
   lines?: { id: string; name: string; qty: number; price: number; photo?: string }[];
   total: number;
   at: string;
+  status?: string;
 };
 
 type PastLine = { id: string; name: string; qty: number; amount: number; photo?: string };
@@ -169,9 +171,10 @@ function localLibrary(): Shot[] {
   });
 }
 
-export default function App() {
+function App() {
   const { width, height } = useWindowDimensions();
   const keyboardUp = useKeyboardUp();
+  const insets = useSafeAreaInsets();
   const [person, setPerson] = useState<Rep | null>(null);
   const [sessionPin, setSessionPin] = useState("");
   const [sessionReady, setSessionReady] = useState(false);
@@ -410,6 +413,21 @@ export default function App() {
     setProfilePhone(person.phone);
     setProfileArea(person.area);
   }, [person]);
+
+  useEffect(() => {
+    if (!person || (person.role !== "sales" && person.role !== "user")) return;
+    void pullRemoteOrders(person).then(() => {
+      const pending = (orderBook.get(person.id) ?? []).filter((order) => !order.deskCode).slice(0, 3);
+      pending.forEach((order) => void tellDesk(order));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [person?.id]);
+
+  useEffect(() => {
+    if (page !== "history" || !person) return;
+    void pullRemoteOrders(person);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, person?.id]);
 
   useEffect(() => {
     if (!person || page !== "gallery") return;
@@ -765,6 +783,46 @@ export default function App() {
     void persistOrders();
   }
 
+  async function pullRemoteOrders(rep: Rep) {
+    try {
+      const response = await fetch(`${houseOrigin()}/api/orders`, { headers: houseHeaders() });
+      if (!response.ok) return;
+      const body = (await response.json()) as { orders?: DeskOrder[] };
+      const remote = (body.orders ?? []).filter((order) => order.salesId === rep.id);
+      if (remote.length === 0 && (orderBook.get(rep.id) ?? []).length === 0) return;
+      const mapped: PastOrder[] = remote.map((order) => ({
+        id: order.id,
+        at: Date.parse(order.at) || Date.now(),
+        shop: order.shop ?? "",
+        buyer: order.buyer,
+        address: order.address ?? "",
+        pin: order.pin ?? "",
+        place: order.place ?? "",
+        note: order.note ?? "",
+        lines: (order.lines ?? []).map((line) => ({
+          id: line.id,
+          name: line.name,
+          qty: line.qty,
+          amount: line.price * line.qty,
+          photo: line.photo,
+        })),
+        total: order.total,
+        lat: 0,
+        lng: 0,
+        deskCode: order.code,
+      }));
+      const merged = [...mapped, ...(orderBook.get(rep.id) ?? [])]
+        .filter((order, index, all) => all.findIndex((item) => item.id === order.id) === index)
+        .sort((a, b) => b.at - a.at)
+        .slice(0, 300);
+      orderBook.set(rep.id, merged);
+      setHistory(merged);
+      void persistOrders();
+    } catch {
+      /* offline — the local book stays */
+    }
+  }
+
   async function tellDesk(order: PastOrder) {
     if (!person) return;
     const desk = await sendFieldOrder({
@@ -931,7 +989,7 @@ export default function App() {
         <View style={[styles.signBlob, styles.signBlobB]} pointerEvents="none" />
         <View style={[styles.signBlob, styles.signBlobC]} pointerEvents="none" />
         <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-        <ScrollView contentContainerStyle={[styles.signScroll, width >= 700 && styles.signScrollTablet, keyboardUp && styles.signScrollKeypad]} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={[styles.signScroll, width >= 700 && styles.signScrollTablet, keyboardUp && styles.signScrollKeypad, { paddingBottom: (keyboardUp ? 28 : 40) + insets.bottom }]} keyboardShouldPersistTaps="handled">
           <Image source={appLogo} style={[styles.signLogo, { borderColor: "#f0c869" }]} />
           <Text style={[styles.signKicker, { color: "#f0c869" }, width >= 700 && styles.signCenter]}>Shree Bhavani Sari</Text>
           <Text style={[styles.signHero, { color: "#fff" }, width >= 700 && styles.signCenter]}>Bhavani</Text>
@@ -1016,40 +1074,67 @@ export default function App() {
 
   if (page === "slip" && reading) {
     return (
-      <View style={[styles.paper, styles.slipPage]}>
+      <View style={[styles.paper, styles.slipPage, { paddingBottom: insets.bottom }]}>
         {peek ? <PhotoPeek source={peek.source} name={peek.name} onClose={() => setPeek(null)} /> : null}
         <StatusBar style="dark" />
         <View style={styles.backBar}>
           <BackButton onPress={goBack} />
         </View>
-        <Text style={styles.kicker}>Order slip</Text>
-        <View style={styles.slip}>
-          <Text style={styles.slipBrand}>Bhavani</Text>
-          <Text style={styles.slipLine}>{person.name} wrote this</Text>
-          <Text style={styles.slipLine}>{reading.buyer}</Text>
-          {reading.shop ? <Text style={styles.slipLine}>{reading.shop}</Text> : null}
-          {reading.address ? <Text style={styles.slipLine}>{reading.address}</Text> : null}
-          <Text style={styles.slipLine}>{[reading.pin ? `Pin ${reading.pin}` : "", reading.place].filter(Boolean).join(" · ")}</Text>
-          {reading.lines.map((line, lineIndex) => {
-            const photo = clothPhoto(line.id, line.photo);
-            return (
-              <View key={`${reading.id}-${lineIndex}`} style={styles.orderShot}>
-                <OrderThumb
-                  photo={photo}
-                  name={`${line.name} × ${line.qty}`}
-                  onOpen={() => photo && setPeek({ source: photo, name: line.name })}
-                />
-                <Text style={styles.slipLine}>
-                  {line.name}  × {line.qty}   {inr(line.amount)}
-                </Text>
+        <ScrollView style={styles.fill} contentContainerStyle={styles.slipScroll}>
+          <View style={styles.slip}>
+            <View style={styles.slipHead}>
+              <View>
+                <Text style={styles.slipKicker}>Order slip</Text>
+                <Text style={styles.slipBrand}>Bhavani</Text>
               </View>
-            );
-          })}
-          {reading.note ? <Text style={styles.slipLine}>{reading.note}</Text> : null}
-          <Text style={styles.slipLine}>Total  {inr(reading.total)}</Text>
-          <Text style={styles.slipLine}>{reading.deskCode ? `The desk has this · ${reading.deskCode}` : "Saved on this phone. The desk is not connected."}</Text>
-          <Text style={styles.slipWhen}>{writtenAt(reading.at)}</Text>
-        </View>
+              {reading.deskCode ? (
+                <View style={styles.slipCode}>
+                  <Text style={styles.slipCodeText}>{reading.deskCode}</Text>
+                </View>
+              ) : null}
+            </View>
+            <View style={[styles.slipStatus, reading.deskCode ? styles.slipStatusOn : null]}>
+              <Ionicons name={reading.deskCode ? "checkmark-circle" : "phone-portrait-outline"} size={14} color={reading.deskCode ? "#2f6b4f" : "#8a6a20"} />
+              <Text style={[styles.slipStatusText, reading.deskCode ? styles.slipStatusTextOn : null]}>
+                {reading.deskCode ? "The desk has this order" : "Saved on this phone · desk not connected"}
+              </Text>
+            </View>
+            <View style={styles.slipWho}>
+              <Text style={styles.slipWhoName}>{reading.buyer}</Text>
+              {reading.shop && reading.shop !== reading.buyer ? <Text style={styles.slipLine}>{reading.shop}</Text> : null}
+              {reading.address ? <Text style={styles.slipLine}>{reading.address}</Text> : null}
+              <Text style={styles.slipLine}>
+                {[reading.pin ? `Pin ${reading.pin}` : "", reading.place].filter(Boolean).join(" · ")}
+              </Text>
+              {reading.note ? <Text style={styles.slipNote}>{reading.note}</Text> : null}
+            </View>
+            <View style={styles.slipRule} />
+            {reading.lines.map((line, lineIndex) => {
+              const photo = clothPhoto(line.id, line.photo);
+              return (
+                <View key={`${reading.id}-${lineIndex}`} style={styles.orderShot}>
+                  <OrderThumb
+                    photo={photo}
+                    name={`${line.name} × ${line.qty}`}
+                    onOpen={() => photo && setPeek({ source: photo, name: line.name })}
+                  />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.slipItemName} numberOfLines={2}>{line.name}</Text>
+                    <Text style={styles.slipItemMeta}>× {line.qty}</Text>
+                  </View>
+                  <Text style={styles.slipItemAmt}>{inr(line.amount)}</Text>
+                </View>
+              );
+            })}
+            <View style={styles.slipRule} />
+            <View style={styles.slipTotalRow}>
+              <Text style={styles.slipTotalLabel}>Total</Text>
+              <Text style={styles.slipTotalValue}>{inr(reading.total)}</Text>
+            </View>
+            <Text style={styles.slipWhen}>{writtenAt(reading.at)}</Text>
+            {person.name ? <Text style={styles.slipBy}>{person.name} wrote this</Text> : null}
+          </View>
+        </ScrollView>
         <Pressable style={styles.maroon} onPress={() => setPage("history")}>
           <Text style={styles.maroonText}>Order history</Text>
         </Pressable>
@@ -1067,7 +1152,7 @@ export default function App() {
         <View style={styles.backBar}>
           <BackButton onPress={goBack} />
         </View>
-        <ScrollView style={styles.fill} contentContainerStyle={styles.pad}>
+        <ScrollView style={styles.fill} contentContainerStyle={[styles.pad, { paddingBottom: 48 + insets.bottom }]}>
           <Text style={styles.kicker}>{person.role === "user" ? "Your bag" : "For this client"}</Text>
           <Text style={styles.pageTitle}>Cart</Text>
           {lines.length === 0 ? (
@@ -1119,7 +1204,7 @@ export default function App() {
           <Text style={styles.wishTitle}>Order</Text>
           <Text style={styles.wishCount}>{count}</Text>
         </View>
-        <ScrollView style={styles.fill} contentContainerStyle={styles.orderPad} keyboardShouldPersistTaps="handled">
+        <ScrollView style={styles.fill} contentContainerStyle={[styles.orderPad, { paddingBottom: 36 + insets.bottom }]} keyboardShouldPersistTaps="handled">
           <Text style={styles.orderLede}>
             {person.role === "user"
               ? "Confirm your delivery address. The house packs and dispatches once the order is in."
@@ -1234,7 +1319,7 @@ export default function App() {
             <Text style={styles.wishCount}>Out</Text>
           </Pressable>
         </View>
-        <ScrollView style={styles.fill} contentContainerStyle={styles.orderPad} keyboardShouldPersistTaps="handled">
+        <ScrollView style={styles.fill} contentContainerStyle={[styles.orderPad, { paddingBottom: 36 + insets.bottom }]} keyboardShouldPersistTaps="handled">
           <View style={styles.profileHero}>
             <View style={styles.avatarLg}>
               <Text style={styles.avatarLgText}>{person.name.slice(0, 1)}</Text>
@@ -1360,7 +1445,7 @@ export default function App() {
         <View style={styles.backBar}>
           <BackButton onPress={goBack} />
         </View>
-        <ScrollView style={styles.fill} contentContainerStyle={styles.historyPad}>
+        <ScrollView style={styles.fill} contentContainerStyle={[styles.historyPad, { paddingBottom: 40 + insets.bottom }]}>
         <View style={styles.lookHead}>
           <View>
             <Text style={styles.kicker}>{person.name}</Text>
@@ -1425,7 +1510,7 @@ export default function App() {
           keyExtractor={(item) => item.id}
           numColumns={cols}
           columnWrapperStyle={[styles.gridRow, tablet && styles.gridRowTablet]}
-          contentContainerStyle={styles.grid}
+          contentContainerStyle={[styles.grid, { paddingBottom: 110 + insets.bottom }]}
           ListEmptyComponent={
             <View style={styles.wishEmpty}>
               <Text style={styles.wishEmptyTitle}>Nothing saved yet</Text>
@@ -1449,7 +1534,7 @@ export default function App() {
           )}
         />
         {wished.length > 0 ? (
-          <View style={styles.shopBar}>
+          <View style={[styles.shopBar, { bottom: 14 + insets.bottom }]}>
             <Pressable style={styles.shopTab} onPress={() => setPage("gallery")}>
               <Ionicons name="home-outline" size={22} color="#8d736c" />
               <Text style={styles.shopTabText}>Shop</Text>
@@ -1523,7 +1608,7 @@ export default function App() {
             </View>
           ) : null}
           <View style={styles.productCopy}>
-            <Text style={styles.brandLine}>{shot.collectionName}</Text>
+            <Text style={styles.brandLine} numberOfLines={1}>{shot.collectionName}</Text>
             <Text style={styles.viewerName}>{shot.name}</Text>
             <View style={styles.priceRow}>
               <Text style={styles.viewerPrice}>{inr(shot.price)}</Text>
@@ -1545,7 +1630,7 @@ export default function App() {
             />
             {others.length > 0 ? (
               <View>
-                <Text style={styles.moreLabel}>More in {shot.collectionName}</Text>
+                <Text style={styles.moreLabel} numberOfLines={1}>More in {shot.collectionName}</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.dealRail, tablet && styles.dealRailTablet]}>
                   {others.slice(0, 8).map((item) => (
                     <ClothCard
@@ -1565,7 +1650,7 @@ export default function App() {
             ) : null}
           </View>
         </ScrollView>
-        <View style={styles.buyBar}>
+        <View style={[styles.buyBar, { paddingBottom: 14 + insets.bottom }]}>
           <Pressable style={[styles.wishBtn, saved && styles.wishBtnOn]} onPress={() => toggleWish(shot.id)}>
             <Ionicons name={saved ? "heart" : "heart-outline"} size={18} color={saved ? "#7a1f3f" : "#38221e"} />
             <Text style={[styles.wishBtnText, saved && styles.wishBtnTextOn]}>{saved ? "Saved" : "Wishlist"}</Text>
@@ -1591,14 +1676,14 @@ export default function App() {
           <Ionicons name={saved ? "heart" : "heart-outline"} size={22} color={saved ? "#7a1f3f" : "#38221e"} />
         </Pressable>
         {count > 0 ? (
-          <Pressable style={styles.orderLink} onPress={openCart}>
+          <Pressable style={[styles.orderLink, { paddingBottom: 12 + insets.bottom }]} onPress={openCart}>
             <Text style={styles.orderLinkText}>
               Cart · {count} · {inr(total)}
             </Text>
           </Pressable>
         ) : null}
         {zoomOpen ? (
-          <View style={styles.zoomPage}>
+          <View style={[styles.zoomPage, { paddingBottom: insets.bottom }]}>
             <View style={styles.zoomTop}>
               <BackButton onPress={() => setZoomOpen(false)} />
               <Text style={styles.zoomCount}>
@@ -1928,7 +2013,7 @@ export default function App() {
                   <Ionicons name="chevron-back" size={22} color="#7a1f3f" />
                 </Pressable>
                 <View style={styles.titleRule} />
-                <Text style={styles.blockTitle}>{activeAlbum?.name ?? "Cloth"}</Text>
+                <Text style={[styles.blockTitle, { flexShrink: 1 }]} numberOfLines={1}>{activeAlbum?.name ?? "Cloth"}</Text>
                 <View style={styles.titleRule} />
               </View>
             )}
@@ -1954,7 +2039,7 @@ export default function App() {
         }
       />
       {keyboardUp ? null : (
-      <View style={[styles.jewelTabs, tablet && styles.jewelTabsTablet]}>
+      <View style={[styles.jewelTabs, tablet && styles.jewelTabsTablet, { bottom: 12 + insets.bottom }]}>
         <Pressable
           style={styles.shopTab}
           onPress={() => {
@@ -2169,6 +2254,7 @@ function DeskHouse({
 }) {
   const { width } = useWindowDimensions();
   const keyboardUp = useKeyboardUp();
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<DeskTab>("floor");
   const me = { role, perms };
   const deskTabs = DESK_TABS.filter((item) => {
@@ -2556,7 +2642,7 @@ function DeskHouse({
           </Pressable>
           {categories.map((item) => (
             <Pressable key={item.id} onPress={() => setShowId(item.id)} style={[styles.deskChip, showId === item.id && styles.deskChipOn]}>
-              <Text style={[styles.deskChipText, showId === item.id && styles.deskChipTextOn]}>{item.name}</Text>
+              <Text style={[styles.deskChipText, { maxWidth: 200 }, showId === item.id && styles.deskChipTextOn]} numberOfLines={1}>{item.name}</Text>
             </Pressable>
           ))}
         </ScrollView>
@@ -2579,7 +2665,7 @@ function DeskHouse({
               const on = collectionId === item.id;
               return (
                 <Pressable key={item.id} style={[styles.galleryChip, on && styles.galleryChipOn]} onPress={() => setCollectionId(item.id)}>
-                  <Text style={[styles.galleryChipText, on && styles.galleryChipTextOn]}>
+                  <Text style={[styles.galleryChipText, { maxWidth: 220 }, on && styles.galleryChipTextOn]} numberOfLines={1}>
                     {item.name} · {mine.length}
                   </Text>
                 </Pressable>
@@ -2911,7 +2997,7 @@ function DeskHouse({
           </Pressable>
         </View>
       </LinearGradient>
-      <ScrollView style={styles.fill} contentContainerStyle={[styles.deskPad, keyboardUp && styles.deskPadKeypad]} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.fill} contentContainerStyle={[styles.deskPad, keyboardUp && styles.deskPadKeypad, { paddingBottom: (keyboardUp ? 28 : 120) + insets.bottom }]} keyboardShouldPersistTaps="handled">
         {pings.length > 0 && canRep(me, "orders") ? (
           <View style={{ gap: 8, marginBottom: 12 }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -2997,7 +3083,7 @@ function DeskHouse({
       ) : null}
       {peek ? <PhotoPeek source={peek.source} name={peek.name} onClose={() => setPeek(null)} /> : null}
       {keyboardUp ? null : (
-      <View style={[styles.jewelTabs, width >= 700 && styles.jewelTabsTablet]}>
+      <View style={[styles.jewelTabs, width >= 700 && styles.jewelTabsTablet, { bottom: 12 + insets.bottom }]}>
         {deskTabs.map((item) => {
           const on = tab === item.id && !drilled;
           return (
@@ -3900,7 +3986,7 @@ const styles = StyleSheet.create({
   shopNowPill: {
     marginTop: 8,
     alignSelf: "flex-start",
-    backgroundColor: "#b98d2f",
+    backgroundColor: "#7a1f3f",
     borderRadius: 20,
     paddingHorizontal: 14,
     paddingVertical: 7,
@@ -3918,11 +4004,15 @@ const styles = StyleSheet.create({
     left: 8,
     right: 8,
     bottom: 8,
-    color: "#ffffff",
+    backgroundColor: "rgba(255,255,255,0.92)",
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    overflow: "hidden",
+    color: "#38221e",
     fontSize: 13,
     fontWeight: "800",
-    textShadowColor: "rgba(0,0,0,0.45)",
-    textShadowRadius: 4,
+    textAlign: "center",
   },
   quad: { flexDirection: "row", flexWrap: "wrap", gap: 10, paddingHorizontal: 16 },
   quadTablet: { paddingHorizontal: 24, gap: 12 },
@@ -4373,7 +4463,45 @@ const styles = StyleSheet.create({
   maroonText: { color: "#f7f1e7", fontSize: 16 },
   off: { opacity: 0.4 },
   slipPage: { paddingHorizontal: 20, paddingTop: 8 },
+  slipScroll: { paddingBottom: 24 },
   slip: { marginTop: 18, backgroundColor: "#fffaf3", borderRadius: 24, padding: 22, gap: 8 },
+  slipHead: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 12 },
+  slipKicker: { color: "#7a1f3f", fontSize: 11, fontWeight: "800", letterSpacing: 2.2, textTransform: "uppercase" },
   slipBrand: { fontFamily: serif, fontSize: 36, color: "#16100d" },
+  slipCode: { backgroundColor: "#7a1f3f", borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
+  slipCodeText: { color: "#fff", fontSize: 12, fontWeight: "800", letterSpacing: 0.8 },
+  slipStatus: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    alignSelf: "flex-start",
+    backgroundColor: "#f6ecd8",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    marginTop: 4,
+  },
+  slipStatusOn: { backgroundColor: "#e3f0e6" },
+  slipStatusText: { color: "#8a6a20", fontSize: 12, fontWeight: "700" },
+  slipStatusTextOn: { color: "#2f6b4f" },
+  slipWho: { marginTop: 10, gap: 2 },
+  slipWhoName: { fontFamily: serif, fontSize: 22, color: "#16100d" },
+  slipNote: { color: "#5c463f", fontSize: 14, fontStyle: "italic", marginTop: 4 },
+  slipRule: { height: 1, backgroundColor: "#eadfd2", marginVertical: 10 },
+  slipItemName: { fontFamily: serif, fontSize: 17, color: "#16100d" },
+  slipItemMeta: { color: "#8d736c", fontSize: 13, marginTop: 1 },
+  slipItemAmt: { fontFamily: serif, fontSize: 17, color: "#16100d", fontWeight: "700" },
+  slipTotalRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" },
+  slipTotalLabel: { color: "#5c463f", fontSize: 14, fontWeight: "700", letterSpacing: 1.4, textTransform: "uppercase" },
+  slipTotalValue: { fontFamily: serif, fontSize: 30, color: "#7a1f3f" },
+  slipBy: { color: "#8d736c", fontSize: 12, marginTop: 6 },
   slipLine: { fontSize: 16, color: "#16100d", lineHeight: 22 },
 });
+
+export default function SutraApp() {
+  return (
+    <SafeAreaProvider>
+      <App />
+    </SafeAreaProvider>
+  );
+}
