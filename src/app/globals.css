@@ -757,6 +757,7 @@ img { max-width: 100%; display: block; }
   opacity: 0;
   cursor: pointer;
 }
+.desk-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .reuse-block { margin-top: 12px; }
 .reuse-label { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
 .reuse-pick {

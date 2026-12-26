@@ -6,7 +6,7 @@ import { s3Ready, uploadCloth } from "./s3";
 import { readCategories } from "./category-disk";
 import { seedPieces, type SeedPiece } from "./photo-seed";
 
-type Disk = { added: SeedPiece[]; pieces: SeedPiece[]; photos: Record<string, string | string[]>; held: string[] };
+type Disk = { added: SeedPiece[]; pieces: SeedPiece[]; photos: Record<string, string | string[]>; held: string[]; gone: string[] };
 type CatalogDoc = Disk & { _id: string };
 
 const storePath = path.join(process.cwd(), "data", "catalog-uploads.json");
@@ -19,9 +19,10 @@ function fileStore(): Disk {
       pieces: [],
       photos: parsed.photos && typeof parsed.photos === "object" ? parsed.photos : {},
       held: [],
+      gone: [],
     };
   } catch {
-    return { added: [], pieces: [], photos: {}, held: [] };
+    return { added: [], pieces: [], photos: {}, held: [], gone: [] };
   }
 }
 
@@ -46,6 +47,9 @@ async function readStore(): Promise<Disk> {
     pieces: Array.isArray(doc?.pieces) ? doc.pieces : [],
     photos: doc?.photos && typeof doc.photos === "object" ? doc.photos : {},
     held: Array.isArray(doc?.held) ? doc.held.filter((id) => typeof id === "string" && id) : [],
+    gone: Array.isArray((doc as { gone?: unknown } | null)?.gone)
+      ? ((doc as { gone: unknown[] }).gone).filter((id): id is string => typeof id === "string" && Boolean(id))
+      : [],
   };
 }
 
@@ -71,9 +75,10 @@ async function ensureGalleryCatalog(store: Disk) {
   const uploaded = store.added.filter((piece) => piece.kind !== "dress").map(photosOf);
   const seeded = seedPieces.map(photosOf);
   const seen = new Set<string>();
+  const gone = new Set(store.gone);
   const pieces: SeedPiece[] = [];
   for (const piece of [...uploaded, ...seeded, ...store.pieces.map(photosOf)]) {
-    if (!piece.id || seen.has(piece.id) || piece.kind === "dress") continue;
+    if (!piece.id || seen.has(piece.id) || piece.kind === "dress" || gone.has(piece.id)) continue;
     seen.add(piece.id);
     pieces.push({ ...piece, collectionName: names.get(piece.collectionId) ?? piece.collectionName });
   }
@@ -125,6 +130,38 @@ export async function setPieceHold(id: string, held: boolean) {
   const next = held ? [...new Set([...current, id])] : current.filter((item) => item !== id);
   await catalog.updateOne({ _id: "store" }, { $set: { held: next } });
   return next;
+}
+
+export async function deleteCatalogPhoto(id: string) {
+  const store = await ensureGalleryCatalog(await readStore());
+  const catalog = await catalogCollection();
+  await catalog.updateOne({ _id: "store" }, { $addToSet: { gone: id } }, { upsert: true });
+  store.gone = [...new Set([...store.gone, id])];
+  store.added = store.added.filter((piece) => piece.id !== id);
+  store.pieces = store.pieces.filter((piece) => piece.id !== id);
+  delete store.photos[id];
+  await writeStore(store);
+  return true;
+}
+
+export async function deleteCatalogPiecesForCollection(collectionId: string) {
+  const store = await ensureGalleryCatalog(await readStore());
+  const ids = new Set(
+    [...store.added, ...store.pieces, ...seedPieces]
+      .filter((piece) => piece.collectionId === collectionId)
+      .map((piece) => piece.id),
+  );
+  for (const id of ids) {
+    await catalogCollection().then((collection) =>
+      collection.updateOne({ _id: "store" }, { $addToSet: { gone: id } }, { upsert: true }),
+    );
+  }
+  store.gone = [...new Set([...store.gone, ...ids])];
+  store.added = store.added.filter((piece) => !ids.has(piece.id));
+  store.pieces = store.pieces.filter((piece) => !ids.has(piece.id));
+  for (const id of ids) delete store.photos[id];
+  await writeStore(store);
+  return ids.size;
 }
 
 export async function saveCatalogPhoto(input: {

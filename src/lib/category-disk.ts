@@ -15,11 +15,25 @@ async function categories() {
   return (await houseDb()).collection<CategoryDoc>("categories");
 }
 
+async function tombstonedIds(): Promise<Set<string>> {
+  const doc = await (await categories()).findOne({ _id: "__tombstones" });
+  const ids = (doc as { ids?: unknown } | null)?.ids;
+  return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
+}
+
+export async function deleteCategory(id: string) {
+  const collection = await categories();
+  await collection.updateOne({ _id: "__tombstones" }, { $addToSet: { ids: id } }, { upsert: true });
+  await collection.deleteOne({ _id: id });
+}
+
 export async function readCategories(): Promise<Collection[]> {
   const collection = await categories();
+  const gone = await tombstonedIds();
   const docs = await collection.find({}).toArray();
   const byId = new Map(docs.map((item) => [item._id, item]));
   const pending = seedCategories.filter((item) => {
+    if (gone.has(item.id)) return false;
     const doc = byId.get(item.id);
     if (!doc) return true;
     if (retiredCategoryNames.has(doc.name)) return true;
@@ -34,7 +48,7 @@ export async function readCategories(): Promise<Collection[]> {
   }
   await collection.deleteMany({ $or: [{ kind: "dress" }, { _id: { $in: ["c7", "c8", "c9", "c10", "c18"] } }] });
   const all = await collection.find({}).toArray();
-  const custom = all.filter((item) => item.at > 0).sort((a, b) => b.at - a.at);
+  const custom = all.filter((item) => item.at > 0 && item._id !== "__tombstones" && !gone.has(item._id)).sort((a, b) => b.at - a.at);
   const customIds = new Set(custom.map((item) => item._id));
   const seeded = seedCategories
     .filter((item) => !customIds.has(item.id))

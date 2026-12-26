@@ -201,7 +201,11 @@ interface House {
   setTrayQty: (productId: string, qty: number) => void;
   clearTray: () => void;
   addCollection: (input: Omit<Collection, "id"> & { id?: string }) => string | null;
+  updateCollection: (input: Collection) => void;
+  deleteCollection: (id: string) => void;
   addProduct: (input: Omit<Product, "id"> & { id?: string }) => string | null;
+  updateProduct: (input: Product) => void;
+  deleteProduct: (id: string) => void;
   setProductPhoto: (id: string, photo: string) => void;
   setProductPhotos: (id: string, photos: string[]) => void;
   addPerson: (input: {
@@ -539,6 +543,19 @@ export function Providers({ children }: { children: React.ReactNode }) {
         });
         return null;
       },
+      updateCollection: (input) => {
+        commit({
+          ...dataRef.current,
+          collections: dataRef.current.collections.map((item) => (item.id === input.id ? input : item)),
+        });
+      },
+      deleteCollection: (id) => {
+        commit({
+          ...dataRef.current,
+          collections: dataRef.current.collections.filter((item) => item.id !== id),
+          products: dataRef.current.products.filter((product) => product.collectionId !== id),
+        });
+      },
       addProduct: (input) => {
         const who = sessionRef.current;
         if (!who || who.role === "sales") return "Only admin or super admin can upload.";
@@ -555,6 +572,18 @@ export function Providers({ children }: { children: React.ReactNode }) {
           products: [product, ...dataRef.current.products],
         });
         return null;
+      },
+      updateProduct: (input) => {
+        commit({
+          ...dataRef.current,
+          products: dataRef.current.products.map((product) => (product.id === input.id ? input : product)),
+        });
+      },
+      deleteProduct: (id) => {
+        commit({
+          ...dataRef.current,
+          products: dataRef.current.products.filter((product) => product.id !== id),
+        });
       },
       setProductPhoto: (id, photo) => {
         commit({

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readCategories } from "@/lib/category-disk";
-import { readCatalog, saveCatalogPhoto } from "@/lib/catalog-disk";
+import { deleteCatalogPhoto, readCatalog, saveCatalogPhoto } from "@/lib/catalog-disk";
 import { houseKeyOk } from "@/lib/house-key";
 import { readFieldOrders } from "@/lib/order-disk";
 import { readSections } from "@/lib/section-disk";
@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 const headers = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
+  "Access-Control-Allow-Methods": "GET,POST,DELETE,OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type",
   "Cache-Control": "no-store",
 };
@@ -95,6 +95,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ piece }, { headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not save the photo.";
+    return NextResponse.json({ error: message }, { status: 400, headers });
+  }
+}
+
+export async function DELETE(request: Request) {
+  const denied = locked(request);
+  if (denied) return denied;
+  const id = new URL(request.url).searchParams.get("id")?.trim();
+  if (!id) {
+    return NextResponse.json({ error: "Name the piece to remove." }, { status: 400, headers });
+  }
+  try {
+    await deleteCatalogPhoto(id);
+    return NextResponse.json({ ok: true }, { headers });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not remove this piece.";
     return NextResponse.json({ error: message }, { status: 400, headers });
   }
 }

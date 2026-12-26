@@ -50,3 +50,21 @@ export async function publishCatalogPhotos(input: {
   if (!response.ok || !body.piece) throw new Error(body.error || "Could not save the photo.");
   return body.piece;
 }
+
+export async function deleteCategoryRequest(id: string) {
+  const response = await fetch(`/api/categories?id=${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: houseKeyHeaders(),
+  });
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  if (!response.ok) throw new Error(body.error || "Could not remove this category.");
+}
+
+export async function deleteCatalogPiece(id: string) {
+  const response = await fetch(`/api/catalog?id=${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: houseKeyHeaders(),
+  });
+  const body = (await response.json().catch(() => ({}))) as { error?: string };
+  if (!response.ok) throw new Error(body.error || "Could not remove this piece.");
+}
