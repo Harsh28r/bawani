@@ -1,12 +1,38 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Fabric, PRESETS } from "@/components/Fabric";
 import { PhotoDrop } from "@/components/PhotoDrop";
 import { PresetRow } from "@/components/PresetRow";
 import { inr } from "@/lib/format";
 import { readPhotoFiles } from "@/lib/image";
+
+type SplitBox = { x: number; y: number; w: number; h: number };
+
+function cropRegion(src: string, box: SplitBox) {
+  return new Promise<string>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      const sx = box.x * image.naturalWidth;
+      const sy = box.y * image.naturalHeight;
+      const sw = Math.max(8, box.w * image.naturalWidth);
+      const sh = Math.max(8, box.h * image.naturalHeight);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(sw);
+      canvas.height = Math.round(sh);
+      const context = canvas.getContext("2d");
+      if (!context) {
+        reject(new Error("Could not crop this photo."));
+        return;
+      }
+      context.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    image.onerror = () => reject(new Error("Could not read this photo."));
+    image.src = src;
+  });
+}
 import { deleteCatalogPiece, deleteCategoryRequest, publishCatalogPhotos, publishCategory } from "@/lib/publish-photo";
 import { useHouse } from "@/lib/store";
 import type { Product } from "@/lib/types";
@@ -33,6 +59,12 @@ export function CollectionDesk({ id }: { id: string }) {
   const [cStory, setCStory] = useState("");
   const [editPiece, setEditPiece] = useState<Product | null>(null);
   const [draft, setDraft] = useState({ name: "", fabric: "", price: "", mrp: "", stock: "" });
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [split, setSplit] = useState<{ src: string; boxes: SplitBox[] } | null>(null);
+  const [splitDrafts, setSplitDrafts] = useState<{ name: string; price: string }[]>([]);
+  const [splitRect, setSplitRect] = useState<SplitBox | null>(null);
+  const splitStage = useRef<HTMLDivElement | null>(null);
+  const splitDrag = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const canUpload = session?.role === "super" || session?.role === "admin";
 
   const choices = useMemo(() => {
@@ -306,6 +338,145 @@ export function CollectionDesk({ id }: { id: string }) {
     }
   }
 
+  function toggleSplit() {
+    setSplitOpen((value) => !value);
+    setOpen(false);
+    setEditCollection(false);
+    setEditPiece(null);
+    setError(null);
+  }
+
+  async function onSplitFiles(files: FileList | undefined) {
+    if (!files?.length) return;
+    try {
+      const next = await readPhotoFiles(files);
+      setSplit({ src: next[0], boxes: [] });
+      setSplitDrafts([]);
+      setSplitRect(null);
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not read this photo.");
+    }
+  }
+
+  function splitPos(event: React.PointerEvent) {
+    const el = splitStage.current;
+    if (!el) return { x: 0, y: 0 };
+    const rect = el.getBoundingClientRect();
+    return {
+      x: Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)),
+      y: Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height)),
+    };
+  }
+
+  function onSplitDown(event: React.PointerEvent) {
+    const p = splitPos(event);
+    splitDrag.current = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+    setSplitRect({ x: p.x, y: p.y, w: 0, h: 0 });
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function onSplitMove(event: React.PointerEvent) {
+    const drag = splitDrag.current;
+    if (!drag) return;
+    const p = splitPos(event);
+    drag.x1 = p.x;
+    drag.y1 = p.y;
+    setSplitRect({
+      x: Math.min(drag.x0, drag.x1),
+      y: Math.min(drag.y0, drag.y1),
+      w: Math.abs(drag.x1 - drag.x0),
+      h: Math.abs(drag.y1 - drag.y0),
+    });
+  }
+
+  function onSplitUp() {
+    const drag = splitDrag.current;
+    splitDrag.current = null;
+    setSplitRect(null);
+    if (!drag || !split) return;
+    const box: SplitBox = {
+      x: Math.min(drag.x0, drag.x1),
+      y: Math.min(drag.y0, drag.y1),
+      w: Math.abs(drag.x1 - drag.x0),
+      h: Math.abs(drag.y1 - drag.y0),
+    };
+    if (box.w < 0.03 || box.h < 0.03) return;
+    setSplit({ ...split, boxes: [...split.boxes, box] });
+    setSplitDrafts((current) => [...current, { name: `Piece ${split.boxes.length + 1}`, price: "" }]);
+  }
+
+  function undoSplitBox() {
+    setSplit((current) => (current ? { ...current, boxes: current.boxes.slice(0, -1) } : current));
+    setSplitDrafts((current) => current.slice(0, -1));
+  }
+
+  async function submitSplit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!split || split.boxes.length === 0) {
+      setError("Pehle photo pe boxes draw karo — har saree ke upar ek box.");
+      return;
+    }
+    if (splitDrafts.length !== split.boxes.length) {
+      setError("Box aur name/price count match nahi ho raha. Dobara try karo.");
+      return;
+    }
+    for (const item of splitDrafts) {
+      if (!item.name.trim() || Number(item.price) <= 0) {
+        setError("Har box ka name aur wholesale price bharo.");
+        return;
+      }
+    }
+    const cloth = choices[0];
+    setSaving(true);
+    try {
+      for (let index = 0; index < split.boxes.length; index += 1) {
+        const box = split.boxes[index];
+        const item = splitDrafts[index];
+        const dataUrl = await cropRegion(split.src, box);
+        const priceNumber = Number(item.price);
+        const saved = await publishCatalogPhotos({
+          collectionId: collection!.id,
+          collectionName: collection!.name,
+          kind: collection!.kind,
+          name: item.name,
+          fabric: cloth.label,
+          price: priceNumber,
+          mrp: priceNumber,
+          stock: 6,
+          photos: [dataUrl],
+        });
+        const message = addProduct({
+          id: saved.id,
+          collectionId: collection!.id,
+          name: item.name,
+          fabric: cloth.label,
+          sku: "",
+          price: priceNumber,
+          mrp: priceNumber,
+          stock: 6,
+          pattern: cloth.pattern,
+          ground: cloth.ground,
+          ink: cloth.ink,
+          accent: cloth.accent,
+          photo: saved.photos[0],
+          photos: saved.photos,
+        });
+        if (message) {
+          setError(message);
+          return;
+        }
+      }
+      setSplit(null);
+      setSplitOpen(false);
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not split this photo.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function addMore(productId: string, files: FileList | undefined) {
     if (!files?.length) return;
     const product = pieces.find((item) => item.id === productId);
@@ -366,6 +537,7 @@ export function CollectionDesk({ id }: { id: string }) {
                 setOpen((value) => !value);
                 setEditCollection(false);
                 setEditPiece(null);
+                setSplitOpen(false);
               }}
             >
               {open ? "Close" : "Upload from this computer"}
@@ -379,6 +551,13 @@ export function CollectionDesk({ id }: { id: string }) {
               }}
             >
               {editCollection ? "Close" : "Edit category"}
+            </button>
+            <button
+              type="button"
+              className="btn quiet"
+              onClick={toggleSplit}
+            >
+              {splitOpen ? "Close" : "Split group photo"}
             </button>
             <button type="button" className="btn quiet" onClick={() => void removeCollection()} disabled={saving}>
               Delete category
@@ -516,7 +695,92 @@ export function CollectionDesk({ id }: { id: string }) {
           </button>
         </form>
       ) : null}
-      {error && !open ? <p className="notice">{error}</p> : null}
+      {canUpload && splitOpen ? (
+        <form className="panel" onSubmit={submitSplit}>
+          <div className="panel-head">
+            <h2>Split a group photo</h2>
+            <p>Ek photo me kai saree ho to drop karo, phir har saree ke upar box draw karo. Har box ka apna piece banega.</p>
+          </div>
+          {!split ? (
+            <PhotoDrop count={0} onFiles={(files) => void onSplitFiles(files)} />
+          ) : (
+            <>
+              <div className="split-stage" ref={splitStage}>
+                <img src={split.src} alt="Group photo" className="split-img" draggable={false} />
+                <div
+                  className="split-overlay"
+                  onPointerDown={onSplitDown}
+                  onPointerMove={onSplitMove}
+                  onPointerUp={onSplitUp}
+                >
+                  {split.boxes.map((box, index) => (
+                    <div
+                      key={index}
+                      className="split-box"
+                      style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }}
+                    >
+                      <span className="split-tag">{index + 1}</span>
+                    </div>
+                  ))}
+                  {splitRect && splitRect.w > 0.005 && splitRect.h > 0.005 ? (
+                    <div
+                      className="split-box live"
+                      style={{
+                        left: `${splitRect.x * 100}%`,
+                        top: `${splitRect.y * 100}%`,
+                        width: `${splitRect.w * 100}%`,
+                        height: `${splitRect.h * 100}%`,
+                      }}
+                    />
+                  ) : null}
+                </div>
+              </div>
+              <p className="reuse-label">{split.boxes.length === 0 ? "Photo pe click-drag karke boxes banao — har saree ke upar ek." : `${split.boxes.length} box${split.boxes.length === 1 ? "" : "es"} — har ek ka naam aur price bharo:`}</p>
+              {split.boxes.map((box, index) => (
+                <div className="split-row" key={index}>
+                  <span className="split-num">{index + 1}</span>
+                  <input
+                    className="split-input"
+                    value={splitDrafts[index]?.name ?? ""}
+                    onChange={(event) =>
+                      setSplitDrafts((current) =>
+                        current.map((item, i) => (i === index ? { ...item, name: event.target.value } : item)),
+                      )
+                    }
+                    placeholder="Piece name"
+                  />
+                  <input
+                    className="split-input price"
+                    value={splitDrafts[index]?.price ?? ""}
+                    onChange={(event) =>
+                      setSplitDrafts((current) =>
+                        current.map((item, i) => (i === index ? { ...item, price: event.target.value } : item)),
+                      )
+                    }
+                    inputMode="numeric"
+                    placeholder="Price"
+                  />
+                </div>
+              ))}
+              <div className="desk-actions">
+                {split.boxes.length > 0 ? (
+                  <button type="button" className="btn quiet" onClick={undoSplitBox} disabled={saving}>
+                    Undo last box
+                  </button>
+                ) : null}
+                <button type="button" className="btn quiet" onClick={() => setSplit(null)} disabled={saving}>
+                  Change photo
+                </button>
+                <button className="btn primary" type="submit" disabled={saving || split.boxes.length === 0}>
+                  {saving ? "Creating pieces" : `Create ${split.boxes.length || ""} piece${split.boxes.length === 1 ? "" : "s"}`}
+                </button>
+              </div>
+            </>
+          )}
+          {error ? <p className="notice">{error}</p> : null}
+        </form>
+      ) : null}
+      {error && !open && !splitOpen && !editCollection && !editPiece ? <p className="notice">{error}</p> : null}
       <div className="product-grid">
         {pieces.map((product) => (
           <article key={product.id} className="catalog-piece">
