@@ -1,5 +1,6 @@
 import { savePhotoBlob } from "./catalog-disk";
 import { houseDb } from "./mongo";
+import { isRetiredPhoto } from "./catalog-rules";
 import { shopCategories } from "./shop-categories";
 import { sectionColors, sectionFonts, type SectionFont } from "./section-style";
 
@@ -22,7 +23,9 @@ export const defaultSections: HomeSection[] = [
   { id: "s4", title: "Daily Wear", collectionId: "c3" },
 ];
 
-type SectionDoc = { _id: string; items?: HomeSection[] };
+type SectionDoc = { _id: string; items?: HomeSection[]; edition?: number };
+
+const EDITION = 2;
 
 function clean(input: unknown): HomeSection[] {
   if (!Array.isArray(input)) return defaultSections;
@@ -34,7 +37,8 @@ function clean(input: unknown): HomeSection[] {
       if (!title || !collectionId) return null;
       const font = sectionFonts.includes(row.font as SectionFont) ? (row.font as SectionFont) : "serif";
       const color = sectionColors.includes(row.color as (typeof sectionColors)[number]) ? row.color : "#7a1f3f";
-      const photo = typeof row.photo === "string" ? row.photo.trim() : "";
+      const given = typeof row.photo === "string" ? row.photo.trim() : "";
+      const photo = isRetiredPhoto(given) ? "" : given;
       return {
         id: row.id?.trim() || `s${index + 1}`,
         title,
@@ -65,7 +69,13 @@ export async function readSections(): Promise<HomeSection[]> {
   const home = (await houseDb()).collection<SectionDoc>("home");
   const doc = await home.findOne({ _id: "sections" });
   if (!doc?.items?.length) {
-    await home.updateOne({ _id: "sections" }, { $setOnInsert: { items: defaultSections } }, { upsert: true });
+    await home.updateOne({ _id: "sections" }, { $setOnInsert: { items: defaultSections, edition: EDITION } }, { upsert: true });
+    return defaultSections;
+  }
+  if (doc.edition !== EDITION) {
+    // Bands made for the old catalogue point at empty categories. Keep a copy and start fresh.
+    await home.updateOne({ _id: "sections-before-sbs" }, { $setOnInsert: { items: doc.items } }, { upsert: true });
+    await home.updateOne({ _id: "sections" }, { $set: { items: defaultSections, edition: EDITION } });
     return defaultSections;
   }
   const items = clean(doc.items);
@@ -80,6 +90,6 @@ export async function saveSections(input: unknown): Promise<HomeSection[]> {
     if (item.photo?.startsWith("data:image")) item.photo = await savePhotoBlob(item.photo);
   }
   const home = (await houseDb()).collection<SectionDoc>("home");
-  await home.updateOne({ _id: "sections" }, { $set: { items } }, { upsert: true });
+  await home.updateOne({ _id: "sections" }, { $set: { items, edition: EDITION } }, { upsert: true });
   return items;
 }

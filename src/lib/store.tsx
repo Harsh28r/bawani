@@ -29,6 +29,7 @@ import type {
 import { can, kmBetween, lineTotal, uid } from "./format";
 import { phoneShow, phoneTen, pinFour } from "./login-seed";
 import { houseKeyHeaders } from "./house-key";
+import { rankSold } from "./catalog-rules";
 import { freshRoute } from "./live";
 
 type RemoteLogin = {
@@ -50,6 +51,8 @@ type CatalogPiece = {
   stock: number;
   photo?: string;
   photos?: string[];
+  videos?: string[];
+  sold?: number;
   kind?: string;
 };
 
@@ -106,12 +109,14 @@ function personFromLogin(remote: RemoteLogin, rolePerms?: Partial<Record<Role, s
 
 function productsFromCatalog(pieces: CatalogPiece[], collections: Collection[]): Product[] {
   const byId = new Map(collections.map((item) => [item.id, item]));
-  return pieces
+  return rankSold<Product>(pieces
     .filter((piece) => piece.kind !== "dress" && byId.has(piece.collectionId))
     .map((piece) => {
       const collection = byId.get(piece.collectionId);
       return {
         id: piece.id,
+        videos: piece.videos ?? [],
+        sold: piece.sold ?? 0,
         collectionId: piece.collectionId,
         name: piece.name,
         fabric: piece.fabric,
@@ -126,7 +131,7 @@ function productsFromCatalog(pieces: CatalogPiece[], collections: Collection[]):
         photo: piece.photo,
         photos: piece.photos?.length ? piece.photos : piece.photo ? [piece.photo] : [],
       };
-    });
+    }));
 }
 
 function ordersFromField(incoming: FieldOrder[], products: Product[], customers: Customer[]) {
@@ -153,6 +158,8 @@ function ordersFromField(incoming: FieldOrder[], products: Product[], customers:
         qty: line.qty,
         price: line.price,
         photo: product?.photo ?? line.photo,
+        have: line.have,
+        short: line.short,
       };
     });
     return {
@@ -165,6 +172,7 @@ function ordersFromField(incoming: FieldOrder[], products: Product[], customers:
       lng: field.lng || 0,
       lines,
       status: (field.status as OrderStatus) ?? "placed",
+      activity: field.activity,
       note: field.note,
       at: field.at,
     };
@@ -207,7 +215,7 @@ interface House {
   updateProduct: (input: Product) => void;
   deleteProduct: (id: string) => void;
   setProductPhoto: (id: string, photo: string) => void;
-  setProductPhotos: (id: string, photos: string[]) => void;
+  setProductPhotos: (id: string, photos: string[], videos?: string[]) => void;
   addPerson: (input: {
     name: string;
     phone: string;
@@ -593,11 +601,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
           ),
         });
       },
-      setProductPhotos: (id, photos) => {
+      setProductPhotos: (id, photos, videos) => {
         commit({
           ...dataRef.current,
           products: dataRef.current.products.map((product) =>
-            product.id === id ? { ...product, photo: photos[0], photos } : product,
+            product.id === id ? { ...product, photo: photos[0], photos, videos: videos ?? product.videos } : product,
           ),
         });
       },
@@ -826,7 +834,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
           lat: input.lat,
           lng: input.lng,
           lines,
-          status: "placed",
+          status: "review",
           note: input.note.trim(),
           at: new Date().toISOString(),
         };
@@ -857,6 +865,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               name: line.name,
               qty: line.qty,
               price: line.price,
+              photo: line.photo,
             })),
             total: lineTotal(lines),
             lat: order.lat,
@@ -876,17 +885,20 @@ export function Providers({ children }: { children: React.ReactNode }) {
       },
       setStatus: (orderId, status) => {
         const who = sessionRef.current;
-        if (!who || who.role === "sales") return;
+        const deciding = status === "placed" || status === "rejected";
+        if (!who || (deciding ? !can(who, "approve") : !can(who, "dispatch"))) return;
         commit({
           ...dataRef.current,
           orders: dataRef.current.orders.map((order) =>
-            order.id === orderId ? { ...order, status } : order,
+            order.id === orderId
+              ? { ...order, status, activity: [...(order.activity ?? []), { status, by: who.name, at: new Date().toISOString() }] }
+              : order,
           ),
         });
         void fetch("/api/orders", {
           method: "PATCH",
           headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
-          body: JSON.stringify({ id: orderId, status }),
+          body: JSON.stringify({ id: orderId, status, by: who.id }),
         }).catch(() => {
           /* the next poll will retry the house copy */
         });

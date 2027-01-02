@@ -28,7 +28,19 @@ export async function savePushToken(input: { token: string; phone: string; role:
 
 export async function deskPushTokens() {
   const collection = await tokens();
-  const docs = await collection.find({ role: { $in: ["super", "admin"] } }).toArray();
+  const docs = await collection.find({ role: { $in: ["super", "admin", "dispatch"] } }).toArray();
+  return docs.map((doc) => doc.token);
+}
+
+export async function approvePushTokens() {
+  const collection = await tokens();
+  const docs = await collection.find({ role: { $in: ["super", "admin", "approve"] } }).toArray();
+  return docs.map((doc) => doc.token);
+}
+
+export async function phonePushTokens(phone: string) {
+  const collection = await tokens();
+  const docs = await collection.find({ phone: phone.trim() }).toArray();
   return docs.map((doc) => doc.token);
 }
 

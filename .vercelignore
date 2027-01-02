@@ -1,4 +1,5 @@
 *.apk
+!public/apk/*.apk
 mobile
 firebase-service-account.json
 .next

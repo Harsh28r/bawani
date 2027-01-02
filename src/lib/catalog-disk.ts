@@ -5,6 +5,7 @@ import { houseDb } from "./mongo";
 import { s3Ready, uploadCloth } from "./s3";
 import { readCategories } from "./category-disk";
 import { seedPieces, type SeedPiece } from "./photo-seed";
+import { isRetiredPiece } from "./catalog-rules";
 
 type Disk = { added: SeedPiece[]; pieces: SeedPiece[]; photos: Record<string, string | string[]>; held: string[]; gone: string[] };
 type CatalogDoc = Disk & { _id: string };
@@ -72,13 +73,24 @@ async function ensureGalleryCatalog(store: Disk) {
     return { ...sareePiece(piece), photos, photo: photos[0] ?? piece.photo };
   };
   const names = new Map((await readCategories()).map((item) => [item.id, item.name]));
-  const uploaded = store.added.filter((piece) => piece.kind !== "dress").map(photosOf);
-  const seeded = seedPieces.map(photosOf);
+  const seedIds = new Set(seedPieces.map((piece) => piece.id));
+  const retired = store.added.filter((piece) => isRetiredPiece(piece.id));
+  if (retired.length > 0) {
+    // Keep a copy so the old catalogue can be brought back.
+    await (await houseDb())
+      .collection<{ _id: string; added: SeedPiece[]; pieces: SeedPiece[]; photos: Disk["photos"]; at: number }>("catalogArchive")
+      .updateOne({ _id: "before-sbs" }, { $setOnInsert: { added: store.added, pieces: store.pieces, photos: store.photos, at: Date.now() } }, { upsert: true });
+    store.added = store.added.filter((piece) => !isRetiredPiece(piece.id));
+    for (const id of Object.keys(store.photos)) if (isRetiredPiece(id)) delete store.photos[id];
+  }
+  const uploaded = store.added.filter((piece) => piece.kind !== "dress" && !seedIds.has(piece.id)).map(photosOf);
+  const edited = new Map(store.added.filter((piece) => seedIds.has(piece.id)).map((piece) => [piece.id, piece]));
+  const seeded = seedPieces.map((piece) => photosOf(edited.get(piece.id) ?? piece));
   const seen = new Set<string>();
   const gone = new Set(store.gone);
   const pieces: SeedPiece[] = [];
   for (const piece of [...uploaded, ...seeded, ...store.pieces.map(photosOf)]) {
-    if (!piece.id || seen.has(piece.id) || piece.kind === "dress" || gone.has(piece.id)) continue;
+    if (!piece.id || seen.has(piece.id) || piece.kind === "dress" || gone.has(piece.id) || isRetiredPiece(piece.id)) continue;
     seen.add(piece.id);
     pieces.push({ ...piece, collectionName: names.get(piece.collectionId) ?? piece.collectionName });
   }
@@ -87,7 +99,7 @@ async function ensureGalleryCatalog(store: Disk) {
     store.pieces.every((piece, index) => piece.id === pieces[index]?.id && piece.collectionName === pieces[index]?.collectionName && piece.photo === pieces[index]?.photo);
   store.pieces = pieces;
   store.added = store.added.filter((piece) => piece.kind !== "dress");
-  if (!same) await writeStore(store);
+  if (!same || retired.length > 0) await writeStore(store);
   return store;
 }
 
@@ -175,6 +187,7 @@ export async function saveCatalogPhoto(input: {
   mrp: number;
   stock: number;
   photos: string[];
+  videos?: string[];
   append?: boolean;
 }) {
   const store = await ensureGalleryCatalog(await readStore());
@@ -185,9 +198,13 @@ export async function saveCatalogPhoto(input: {
   const id = known && input.id ? input.id : `u${Date.now().toString(36)}`;
   const written: string[] = [];
   for (const item of input.photos) {
+    if (item.startsWith("blob:")) throw new Error("That photo did not upload. Pick it again.");
     written.push(item.startsWith("data:image") ? await savePhotoBlob(item) : item);
   }
-  const current = asList(store.photos[id], seedPieces.find((piece) => piece.id === id)?.photos ?? []);
+  const before = store.pieces.find((piece) => piece.id === id);
+  const oldVideos = before?.videos ?? [];
+  const videos = !input.videos ? oldVideos : input.append ? [...new Set([...oldVideos, ...input.videos])] : input.videos;
+  const current = asList(store.photos[id], before?.photos ?? seedPieces.find((piece) => piece.id === id)?.photos ?? []);
   const photos = input.append ? [...current, ...written] : written;
   store.photos[id] = photos;
   const piece: SeedPiece = {
@@ -203,12 +220,11 @@ export async function saveCatalogPhoto(input: {
     stock: input.stock,
     photo: photos[0],
     photos,
+    ...(videos.length > 0 ? { videos } : {}),
   };
-  if (!seedPieces.some((item) => item.id === id)) {
-    const index = store.added.findIndex((item) => item.id === id);
-    if (index >= 0) store.added[index] = piece;
-    else store.added.unshift(piece);
-  }
+  const index = store.added.findIndex((item) => item.id === id);
+  if (index >= 0) store.added[index] = piece;
+  else store.added.unshift(piece);
   const galleryAt = store.pieces.findIndex((item) => item.id === id);
   if (galleryAt >= 0) store.pieces[galleryAt] = piece;
   else store.pieces.unshift(piece);

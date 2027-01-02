@@ -55,14 +55,16 @@ export function isFieldRole(role: Role | undefined | null) {
 export const PERMISSIONS: { id: Permission; label: string; hint: string }[] = [
   { id: "catalog", label: "Browse cloth", hint: "See the showroom and collections" },
   { id: "order", label: "Write orders", hint: "Sell — place orders for clients" },
-  { id: "hold", label: "Hold cloth", hint: "Mark pieces on hold or back on sale" },
+  { id: "hold", label: "Sell / Hold", hint: "Put sarees on hold or back on sale in the app" },
   { id: "share", label: "WhatsApp share", hint: "Send cloth photos on WhatsApp" },
   { id: "download", label: "Download images", hint: "Save cloth photos to the phone" },
   { id: "orders", label: "View orders", hint: "Open the orders book" },
+  { id: "dispatch", label: "Dispatch orders", hint: "Handle all orders: pack, dispatch and deliver" },
   { id: "charts", label: "Charts & reports", hint: "Floor graphs and rankings" },
   { id: "places", label: "Places", hint: "Where orders were written" },
   { id: "sections", label: "Home sections", hint: "Edit the app home bands" },
   { id: "upload", label: "Upload cloth", hint: "Add collections and pieces" },
+  { id: "approve", label: "Approve orders", hint: "Decide whether a new order is sent" },
   { id: "team", label: "Manage team", hint: "Create logins and set permissions" },
 ];
 
@@ -76,7 +78,7 @@ export const ROLE_PERMS: Record<Role, Permission[]> = {
 export function can(person: { role: Role; perms?: Permission[] } | null | undefined, perm: Permission) {
   if (!person) return false;
   if (person.role === "super") return true;
-  if (person.perms) return person.perms.includes(perm);
+  if (person.perms) return person.perms.includes(perm) || (perm === "orders" && (person.perms.includes("dispatch") || person.perms.includes("approve")));
   return ROLE_PERMS[person.role]?.includes(perm) ?? false;
 }
 
@@ -85,9 +87,11 @@ export function permLabel(perm: Permission) {
 }
 
 export function statusLabel(status: OrderStatus) {
+  if (status === "review") return "Waiting approval";
   if (status === "placed") return "Just written";
   if (status === "packed") return "In the house";
   if (status === "out") return "On the way";
+  if (status === "rejected") return "Not sent";
   return "With the customer";
 }
 
@@ -96,6 +100,14 @@ export function nextStatus(status: OrderStatus): OrderStatus | null {
   if (status === "packed") return "out";
   if (status === "out") return "delivered";
   return null;
+}
+
+export function isPendingOrder(status?: string) {
+  return status === "review" || status === "placed" || status === "packed" || !status;
+}
+
+export function orderAgeDays(at: string) {
+  return (Date.now() - new Date(at).getTime()) / 86_400_000;
 }
 
 export function modeLabel(mode: MoveMode) {

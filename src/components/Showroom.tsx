@@ -3,17 +3,33 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Fabric } from "@/components/Fabric";
+import { mediaSlides, PhotoPeek, slideAt } from "@/components/PhotoPeek";
 import { ago, can, coord, inr, isFieldRole, lineTotal, statusLabel } from "@/lib/format";
 import { SURAT } from "@/lib/live";
 import { useHouse } from "@/lib/store";
 import { useLivePings } from "@/lib/use-live";
-import type { Order } from "@/lib/types";
+import type { Collection, Order } from "@/lib/types";
+import { AUTO_CATALOGS, highlightOf, inCatalog, inCatalogList, PREMIUM_ID } from "@/lib/catalog-rules";
+
+const AUTO: Collection[] = AUTO_CATALOGS.map((item) => ({
+  id: item.id,
+  name: item.id === PREMIUM_ID ? `★ ${item.name}` : item.name,
+  kind: "saree",
+  note: item.short,
+  story: item.note,
+  pattern: "zari",
+  ground: item.ground,
+  ink: "#f0c869",
+  accent: "#f8edd4",
+  by: "",
+}));
 
 export function Showroom() {
   const house = useHouse();
   const { pings } = useLivePings();
   const { session, collections, products, customers, people, tray, gps, gpsError } = house;
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [shelf, setShelf] = useState<"library" | "folders">("library");
   const [writer, setWriter] = useState(false);
   const [bill, setBill] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -32,10 +48,12 @@ export function Showroom() {
   const stocked = visible.filter((collection) =>
     products.some((product) => product.collectionId === collection.id),
   );
-  const rail = [...stocked, ...visible.filter((collection) => !stocked.some((item) => item.id === collection.id))];
+  const rail = [...AUTO, ...stocked, ...visible.filter((collection) => !stocked.some((item) => item.id === collection.id))];
   const active =
-    visible.find((collection) => collection.id === activeId) ?? stocked[0] ?? visible[0];
-  const pieces = products.filter((product) => product.collectionId === active?.id);
+    rail.find((collection) => collection.id === activeId) ?? stocked[0] ?? visible[0];
+  const folderPieces = inCatalogList(products, active?.id);
+  const pieces = shelf === "library" ? products.filter((product) => collections.some((collection) => collection.id === product.collectionId && collection.kind === "saree")) : folderPieces;
+  const slides = mediaSlides(pieces, (product) => `${product.name} · ${inr(product.price)}`);
   const salesPeople = people.filter((person) => person.role === "sales");
   const counter = useMemo(
     () =>
@@ -167,21 +185,29 @@ export function Showroom() {
           <p className="live-line">You are previewing the counter the sales team shows a customer.</p>
         )}
       </header>
+      <div className="filters">
+        <button type="button" className={shelf === "library" ? "chip on" : "chip"} onClick={() => setShelf("library")}>
+          Library
+        </button>
+        <button type="button" className={shelf === "folders" ? "chip on" : "chip"} onClick={() => setShelf("folders")}>
+          Folders
+        </button>
+      </div>
+      {shelf === "folders" ? (
+      <>
       <p className="rail-label">Pick the saree category</p>
       <div className="film">
         {rail.map((collection) => {
-          const count = products.filter((product) => product.collectionId === collection.id).length;
-          const cover = products.find((product) => product.collectionId === collection.id && product.photo)?.photo;
+          const count = products.filter((product) => inCatalog(product, collection.id)).length;
+          const cover = inCatalogList(products, collection.id).find((product) => product.photo)?.photo;
           const on = active?.id === collection.id;
           return (
-            <button
+            <div
               key={collection.id}
-              type="button"
               className={`film-card${on ? " on" : ""}${count === 0 ? " empty-card" : ""}`}
-              onClick={() => setActiveId(collection.id)}
             >
               {cover ? (
-                <img className="film-swatch" alt="" src={cover} />
+                <PhotoPeek src={cover} alt={collection.name} fill />
               ) : (
                 <Fabric
                   pattern={collection.pattern}
@@ -191,12 +217,16 @@ export function Showroom() {
                   className="film-swatch"
                 />
               )}
-              <span>{collection.name}</span>
-              <small>{count === 0 ? "Empty" : `${count} ${count === 1 ? "saree" : "sarees"}`}</small>
-            </button>
+              <button type="button" className="film-pick" onClick={() => setActiveId(collection.id)}>
+                <span>{collection.name}</span>
+                <small>{count === 0 ? "Empty" : `${count} ${count === 1 ? "saree" : "sarees"}`}</small>
+              </button>
+            </div>
           );
         })}
       </div>
+      </>
+      ) : null}
       <div className="room-body">
         <div className="piece-grid">
           {pieces.length === 0 ? (
@@ -210,16 +240,13 @@ export function Showroom() {
             const onCounter = tray.find((line) => line.productId === product.id)?.qty ?? 0;
             const soldOut = product.stock <= 0;
             return (
-              <button
+              <article
                 key={product.id}
-                type="button"
                 className="piece"
-                disabled={soldOut}
-                onClick={() => add(product.id)}
               >
                 <div className="shot">
                   {product.photo ? (
-                    <img src={product.photo} alt="" />
+                    <PhotoPeek src={product.photo} alt={product.name} fill slides={slides} index={slideAt(slides, product.id)} />
                   ) : (
                     <Fabric
                       pattern={product.pattern}
@@ -230,9 +257,14 @@ export function Showroom() {
                     />
                   )}
                 </div>
-                <div className="piece-copy">
+                <button
+                  type="button"
+                  className="piece-copy"
+                  disabled={soldOut}
+                  onClick={() => add(product.id)}
+                >
                   {collections.find((entry) => entry.id === product.collectionId)?.kind === "saree" ? (
-                    <p className="piece-brand">Bawani</p>
+                    <p className="piece-brand">Bawani{highlightOf(product) ? <span className="piece-tag">{highlightOf(product)}</span> : null}</p>
                   ) : null}
                   <h2>{product.name}</h2>
                   <p>{product.fabric}</p>
@@ -242,11 +274,12 @@ export function Showroom() {
                   </div>
                   <small>
                     {(product.photos?.length ?? 0) > 1 ? `${product.photos?.length} photos · ` : ""}
+                    {product.videos?.length ? `${product.videos.length} video${product.videos.length > 1 ? "s" : ""} · ` : ""}
                     {soldOut ? "Out of the house" : `${product.stock} in the house`}
                   </small>
                   <span className={onCounter ? "piece-add on" : "piece-add"}>{soldOut ? "Out" : onCounter ? `${onCounter} added` : "Add"}</span>
-                </div>
-              </button>
+                </button>
+              </article>
             );
           })}
         </div>

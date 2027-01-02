@@ -1,3 +1,4 @@
+import { Asset } from "expo-asset";
 import { File, Paths } from "expo-file-system";
 import * as MediaLibrary from "expo-media-library/legacy";
 import * as Clipboard from "expo-clipboard";
@@ -16,11 +17,22 @@ function fileName(name: string) {
   return clean.slice(0, 32) || "cloth";
 }
 
+const KINDS: Record<string, string> = { jpg: "image/jpeg", png: "image/png", webp: "image/webp", mp4: "video/mp4", mov: "video/quicktime", webm: "video/webm", "3gp": "video/3gpp" };
+
+function extOf(uri: string | null) {
+  const ext = /\.([a-z0-9]+)(?:\?|$)/i.exec(uri ?? "")?.[1]?.toLowerCase() ?? "jpg";
+  return KINDS[ext] ? ext : "jpg";
+}
+
 async function localFile(source: ImageSourcePropType, name: string) {
+  if (typeof source === "number") {
+    const asset = await Asset.fromModule(source).downloadAsync();
+    if (asset.localUri) return new File(asset.localUri);
+  }
   const uri = sourceUri(source);
   if (!uri) throw new Error("This photo could not be read.");
   if (uri.startsWith("file:")) return new File(uri);
-  const dest = new File(Paths.cache, `${fileName(name)}-${Date.now()}.jpg`);
+  const dest = new File(Paths.cache, `${fileName(name)}-${Date.now()}.${extOf(uri)}`);
   return File.downloadFileAsync(uri, dest);
 }
 
@@ -32,6 +44,7 @@ export async function shareOnWhatsApp(sources: ImageSourcePropType[], name: stri
     // Clipboard is a fallback only.
   }
   const files: string[] = [];
+  const kinds = new Set(sources.map((source) => (typeof source === "number" ? "image/jpeg" : KINDS[extOf(sourceUri(source))])));
   for (let index = 0; index < sources.length; index += 1) {
     const file = await localFile(sources[index], `${fileName(name)}-${index + 1}`);
     files.push(file.uri);
@@ -41,7 +54,7 @@ export async function shareOnWhatsApp(sources: ImageSourcePropType[], name: stri
       urls: files,
       message: caption,
       title: name,
-      type: "image/jpeg",
+      type: kinds.size === 1 ? [...kinds][0] : "*/*",
       failOnCancel: false,
     });
   } catch (error) {

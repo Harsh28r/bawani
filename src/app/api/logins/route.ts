@@ -26,8 +26,8 @@ export async function GET(request: Request) {
   const denied = locked(request);
   if (denied) return denied;
   try {
-    const { people, rolePerms } = await listLogins();
-    return NextResponse.json({ people, rolePerms }, { headers });
+    const { people, rolePerms, permV } = await listLogins();
+    return NextResponse.json({ people, rolePerms, permV }, { headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not load logins.";
     return NextResponse.json({ error: message }, { status: 503, headers });

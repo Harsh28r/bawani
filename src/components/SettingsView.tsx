@@ -2,9 +2,11 @@
 
 import { useEffect, useState, type CSSProperties } from "react";
 import { PhotoDrop } from "@/components/PhotoDrop";
-import { readPhotoFiles } from "@/lib/image";
+import { PhotoPeek, PickedMedia } from "@/components/PhotoPeek";
+import { pickMedia, pickPhotos, uploadMedia } from "@/lib/media-upload";
 import { publishCatalogPhotos, publishCategory } from "@/lib/publish-photo";
 import { can } from "@/lib/format";
+import { DiscountRow } from "@/components/DiscountRow";
 import { houseKeyHeaders } from "@/lib/house-key";
 import { sectionColors, sectionFonts, type SectionFont } from "@/lib/section-style";
 import { useHouse } from "@/lib/store";
@@ -55,10 +57,11 @@ function HomeSections({ collections }: { collections: { id: string; name: string
     setSaving(true);
     setNote(null);
     try {
+      const sections = await Promise.all(rows.map(async (row) => (row.photo ? { ...row, photo: (await uploadMedia([row.photo]))[0] } : row)));
       const response = await fetch("/api/sections", {
         method: "POST",
         headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
-        body: JSON.stringify({ sections: rows }),
+        body: JSON.stringify({ sections }),
       });
       const body = (await response.json()) as {
         sections?: SectionRow[];
@@ -102,7 +105,7 @@ function HomeSections({ collections }: { collections: { id: string; name: string
             <PhotoDrop
               count={row.photo ? 1 : 0}
               onFiles={(files) => {
-                void readPhotoFiles(files)
+                void pickPhotos(files)
                   .then((photos) => {
                     const photo = photos[0];
                     if (!photo) return;
@@ -116,7 +119,7 @@ function HomeSections({ collections }: { collections: { id: string; name: string
             />
             {row.photo ? (
               <div className="banner-preview">
-                <img src={row.photo} alt="" />
+                <PhotoPeek src={row.photo} alt={row.title || "Banner photo"} fill />
                 <button
                   type="button"
                   className="btn quiet small"
@@ -230,6 +233,7 @@ export function SettingsView() {
   const canUpload = can(session, "upload");
   const canSections = can(session, "sections");
   const [photos, setPhotos] = useState<string[]>([]);
+  const [videos, setVideos] = useState<string[]>([]);
   const [pieceName, setPieceName] = useState("");
   const [fabric, setFabric] = useState("");
   const [price, setPrice] = useState("");
@@ -241,8 +245,9 @@ export function SettingsView() {
 
   async function onPhotos(files: FileList) {
     try {
-      const next = await readPhotoFiles(files);
-      setPhotos((current) => [...current, ...next]);
+      const next = await pickMedia(files);
+      setPhotos((current) => [...current, ...next.photos]);
+      setVideos((current) => [...current, ...next.videos]);
       setPhotoError(null);
     } catch (reason) {
       setPhotoError(reason instanceof Error ? reason.message : "Could not read this photo.");
@@ -257,7 +262,7 @@ export function SettingsView() {
       setPhotoError("Make a collection first, then drop the photos.");
       return;
     }
-    if (photos.length === 0) {
+    if (photos.length === 0 && videos.length === 0) {
       setPhotoError("Drop a photo from your computer, or click the box and choose one.");
       return;
     }
@@ -293,6 +298,7 @@ export function SettingsView() {
         mrp: Number(mrp || price),
         stock: Number(stock || 0),
         photos,
+        videos,
       });
       const message = addProduct({
         id: saved.id,
@@ -309,12 +315,14 @@ export function SettingsView() {
         accent: collection.accent,
         photo: saved.photos[0],
         photos: saved.photos,
+        videos: saved.videos ?? [],
       });
       if (message) {
         setPhotoError(message);
         return;
       }
       setPhotos([]);
+      setVideos([]);
       setPieceName("");
       setFabric("");
       setPrice("");
@@ -338,17 +346,11 @@ export function SettingsView() {
       {canUpload ? (
         <form className="panel" onSubmit={uploadPiece}>
           <div className="panel-head">
-            <h2>Upload photos from this computer</h2>
-            <p>Drag them off the desktop onto the box, or click the box and pick JPG or PNG files. Several photos belong to one piece.</p>
+            <h2>Upload photos and videos from this computer</h2>
+            <p>Drag them off the desktop onto the box, or click the box and pick JPG, PNG or MP4 files. Several photos and videos belong to one piece. Files keep their original quality.</p>
           </div>
-          <PhotoDrop count={photos.length} onFiles={(files) => void onPhotos(files)} />
-          {photos.length > 0 ? (
-            <div className="photo-row">
-              {photos.map((src, index) => (
-                <img key={`${src.slice(0, 24)}-${index}`} src={src} alt="" />
-              ))}
-            </div>
-          ) : null}
+          <PhotoDrop videos count={photos.length + videos.length} onFiles={(files) => void onPhotos(files)} />
+          <PickedMedia photos={photos} videos={videos} onPhotos={setPhotos} onVideos={setVideos} />
           <div className="form-grid">
             <label className="field">
               <span>Collection</span>
@@ -376,6 +378,7 @@ export function SettingsView() {
               <span>MRP</span>
               <input value={mrp} onChange={(event) => setMrp(event.target.value)} inputMode="numeric" placeholder="24000" />
             </label>
+            <DiscountRow price={price} mrp={mrp} onPrice={setPrice} />
             <label className="field">
               <span>In the house</span>
               <input value={stock} onChange={(event) => setStock(event.target.value)} inputMode="numeric" />
@@ -383,7 +386,7 @@ export function SettingsView() {
           </div>
           {photoError ? <p className="notice">{photoError}</p> : null}
           <button className="btn primary" type="submit" disabled={saving}>
-            {saving ? "Saving the photo" : "Upload from this computer"}
+            {saving ? "Uploading in full quality" : "Upload from this computer"}
           </button>
         </form>
       ) : null}

@@ -8,6 +8,7 @@ import type { FieldOrder } from "@/lib/field-order";
 import { ago, can, inr, isFieldRole, PERMISSIONS, roleLabel, statusLabel } from "@/lib/format";
 import { houseKeyHeaders } from "@/lib/house-key";
 import type { OrderStatus, Permission } from "@/lib/types";
+import { PhotoPeek } from "@/components/PhotoPeek";
 import { Boot, useHouse } from "@/lib/store";
 
 type Note = {
@@ -221,7 +222,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       .map((line) => {
         const product = products.find((item) => item.id === line.productId);
         return product?.photo ? (
-          <Image key={`${note.id}-${line.productId}`} src={product.photo} alt={line.name} width={34} height={44} unoptimized />
+          <PhotoPeek key={`${note.id}-${line.productId}`} src={product.photo} alt={line.name} width={34} height={44} />
         ) : null;
       })
       .filter(Boolean);
@@ -377,7 +378,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   {order.lines.slice(0, 3).map((line) => {
                     const product = products.find((item) => item.id === line.id);
                     return product?.photo ? (
-                      <Image key={`${order.id}-${line.id}`} src={product.photo} alt={line.name} width={40} height={52} unoptimized />
+                      <PhotoPeek key={`${order.id}-${line.id}`} src={product.photo} alt={line.name} width={40} height={52} />
                     ) : null;
                   })}
                 </div>

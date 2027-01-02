@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["mongodb"],
+  serverExternalPackages: ["mongodb", "sharp"],
   turbopack: {
     rules: {
       "*.css": {

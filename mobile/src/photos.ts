@@ -1,91 +1,39 @@
 import { ImageSourcePropType } from "react-native";
 
 export const photos: Record<string, ImageSourcePropType> = {
-  p1: require("../assets/cloth/p1.jpg"),
-  p2: require("../assets/cloth/p2.jpg"),
-  p3: require("../assets/cloth/p3.jpg"),
-  p4: require("../assets/cloth/p4.jpg"),
-  p5: require("../assets/cloth/p5.jpg"),
-  p6: require("../assets/cloth/p6.jpg"),
-  p7: require("../assets/cloth/p7.jpg"),
-  p8: require("../assets/cloth/p8.jpg"),
-  p9: require("../assets/cloth/p9.jpg"),
-  p10: require("../assets/cloth/p10.jpg"),
-  p11: require("../assets/cloth/p11.jpg"),
-  p12: require("../assets/cloth/p12.jpg"),
-  p13: require("../assets/cloth/p13.jpg"),
-  p14: require("../assets/cloth/p14.jpg"),
-  p15: require("../assets/cloth/p15.jpg"),
-  p16: require("../assets/cloth/p16.jpg"),
-  p17: require("../assets/cloth/p17.jpg"),
-  p18: require("../assets/cloth/p18.jpg"),
-  p19: require("../assets/cloth/p19.jpg"),
-  p19b: require("../assets/cloth/p19b.jpg"),
-  p19c: require("../assets/cloth/p19c.jpg"),
-  p20: require("../assets/cloth/p20.jpg"),
-  p21: require("../assets/cloth/p21.jpg"),
-  p22: require("../assets/cloth/p22.jpg"),
-  p22b: require("../assets/cloth/p22b.jpg"),
-  p22c: require("../assets/cloth/p22c.jpg"),
-  p23: require("../assets/cloth/p23.jpg"),
-  p24: require("../assets/cloth/p24.jpg"),
-  p25: require("../assets/cloth/p25.jpg"),
-  p25b: require("../assets/cloth/p25b.jpg"),
-  p25c: require("../assets/cloth/p25c.jpg"),
-  p26: require("../assets/cloth/p26.jpg"),
-  p27: require("../assets/cloth/p27.jpg"),
-  p28: require("../assets/cloth/p28.jpg"),
-  p29: require("../assets/cloth/p29.jpg"),
-  p30: require("../assets/cloth/p30.jpg"),
-  p31: require("../assets/cloth/p31.jpg"),
-  p32: require("../assets/cloth/p32.jpg"),
-  p33: require("../assets/cloth/p33.jpg"),
-  p34: require("../assets/cloth/p34.jpg"),
-  p35: require("../assets/cloth/p35.jpg"),
-  p36: require("../assets/cloth/p36.jpg"),
-  p37: require("../assets/cloth/p37.jpg"),
-  p38: require("../assets/cloth/p38.jpg"),
-  p39: require("../assets/cloth/p39.jpg"),
-  p40: require("../assets/cloth/p40.jpg"),
-  p41: require("../assets/cloth/p41.jpg"),
-  p42: require("../assets/cloth/p42.jpg"),
-  p43: require("../assets/cloth/p43.jpg"),
-  p44: require("../assets/cloth/p44.jpg"),
-  p45: require("../assets/cloth/p45.jpg"),
-  p46: require("../assets/cloth/p46.jpg"),
-  p47: require("../assets/cloth/p47.jpg"),
-  p48: require("../assets/cloth/p48.jpg"),
-  p49: require("../assets/cloth/p49.jpg"),
-  p50: require("../assets/cloth/p50.jpg"),
-  p51: require("../assets/cloth/p51.jpg"),
-  p52: require("../assets/cloth/p52.jpg"),
-  p53: require("../assets/cloth/p53.jpg"),
-  p54: require("../assets/cloth/p54.jpg"),
-  p55: require("../assets/cloth/p55.jpg"),
-  p56: require("../assets/cloth/p56.jpg"),
-  p57: require("../assets/cloth/p57.jpg"),
-  p58: require("../assets/cloth/p58.jpg"),
-  p59: require("../assets/cloth/p59.jpg"),
-  p60: require("../assets/cloth/p60.jpg"),
-  p61: require("../assets/cloth/p61.jpg"),
-  p62: require("../assets/cloth/p62.jpg"),
-  p63: require("../assets/cloth/p63.jpg"),
-  p64: require("../assets/cloth/p64.jpg"),
-  p65: require("../assets/cloth/p65.jpg"),
-  p66: require("../assets/cloth/p66.jpg"),
-  p67: require("../assets/cloth/p67.jpg"),
-  p68: require("../assets/cloth/p68.jpg"),
-  p69: require("../assets/cloth/p69.jpg"),
-  p70: require("../assets/cloth/p70.jpg"),
+  sbs1: require("../assets/cloth/sbs1.jpg"),
+  sbs2: require("../assets/cloth/sbs2.jpg"),
+  sbs3: require("../assets/cloth/sbs3.jpg"),
+  sbs4: require("../assets/cloth/sbs4.jpg"),
+  sbs5: require("../assets/cloth/sbs5.jpg"),
+  sbs6: require("../assets/cloth/sbs6.jpg"),
+  sbs7: require("../assets/cloth/sbs7.jpg"),
+  sbs8: require("../assets/cloth/sbs8.jpg"),
+  sbs9: require("../assets/cloth/sbs9.jpg"),
+  sbs10: require("../assets/cloth/sbs10.jpg"),
+  sbs11: require("../assets/cloth/sbs11.jpg"),
+  sbs12: require("../assets/cloth/sbs12.jpg"),
+  sbs13: require("../assets/cloth/sbs13.jpg"),
+  sbs14: require("../assets/cloth/sbs14.jpg"),
+  sbs15: require("../assets/cloth/sbs15.jpg"),
+  sbs16: require("../assets/cloth/sbs16.jpg"),
 };
 
 export function photoOf(id: string) {
-  return photos[id] ?? photos.p1;
+  return photos[id] ?? photos.sbs1;
 }
 
 export function photosOf(id: string) {
-  if (id === "p19") return [photos.p19, photos.p19b, photos.p19c];
-  if (id === "p22") return [photos.p22, photos.p22b, photos.p22c];
-  if (id === "p25") return [photos.p25, photos.p25b, photos.p25c];
   return [photoOf(id)];
+}
+
+/** Bundled copy of a /cloth/sbsN.jpg photo, so it shows sharp without a download. */
+export function bundledPhoto(path: string): ImageSourcePropType | null {
+  const match = /\/cloth\/(sbs\d+)\.jpg/.exec(path);
+  return match ? photos[match[1]] ?? null : null;
+}
+
+export function bundledPath(source: ImageSourcePropType) {
+  const id = Object.keys(photos).find((key) => photos[key] === source);
+  return id ? `/cloth/${id}.jpg` : undefined;
 }

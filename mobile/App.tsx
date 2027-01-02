@@ -30,12 +30,16 @@ import {
 import appLogo from "./assets/logo.jpg";
 import orderBeep from "./assets/order-beep.wav";
 import { Kind, collections, inr, pieces, sales, shops } from "./src/catalog";
-import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, fetchAppRelease, isNewerVersion, APP_VERSION, houseHeaders, phoneTen, phoneShow, pinFour, type HouseCategory, type HouseSection, type Permission } from "./src/house";
+import { houseOrigin, loadHouse, checkLogin, sendFieldOrder, fallbackSections, canRep, permLabel, PERMISSIONS, fetchAppRelease, isNewerVersion, APP_VERSION, houseHeaders, phoneTen, phoneShow, pinFour, type HouseCategory, type HouseSection, type Permission, refreshPerms, sendOrderStatus } from "./src/house";
 import { saveClothPhotos, shareOnWhatsApp } from "./src/cloth-files";
 import { deskPushToken, readyOrderNotices, showOrderNotice } from "./src/order-notice";
-import { photoOf, photosOf } from "./src/photos";
+import { bundledPath, bundledPhoto, photoOf, photosOf } from "./src/photos";
+import { AUTO_CATALOGS, autoCatalog, catalogOrder, FRESH_ID, highlightOf, inCatalog, inCatalogList, isPremium, LOW_ID, MEDIUM_ID, PREMIUM_ID, rangeOf, rankSold, TOP_ID } from "./src/catalog-rules";
+import { ClothVideo, PlayMark, ZoomPhoto } from "./src/zoom";
+import { CatalogDesk } from "./src/catalog-desk";
+import { DispatchBar, IconAction, OrderCarousel, peekOf, PhotoSlider, StatusChip, StatusFilter, StepArrows, stepIndex, type Peek, type Slide } from "./src/slides";
 
-type Page = "gallery" | "viewer" | "wishlist" | "cart" | "order" | "slip" | "profile" | "history" | "desk";
+type Page = "gallery" | "viewer" | "wishlist" | "cart" | "order" | "slip" | "profile" | "history" | "dispatch" | "desk";
 
 type Rep = { id: string; name: string; area: string; phone: string; role: "super" | "admin" | "sales" | "user"; perms?: Permission[] };
 
@@ -55,10 +59,11 @@ type DeskOrder = {
   pin: string;
   place: string;
   note?: string;
-  lines?: { id: string; name: string; qty: number; price: number; photo?: string }[];
+  lines?: { id: string; name: string; qty: number; price: number; photo?: string; have?: number; short?: number }[];
   total: number;
   at: string;
   status?: string;
+  activity?: { status: string; by: string; at: string }[];
 };
 
 type PastLine = { id: string; name: string; qty: number; amount: number; photo?: string };
@@ -77,6 +82,7 @@ type PastOrder = {
   lat: number;
   lng: number;
   deskCode?: string;
+  status?: string;
 };
 
 const orderBook = new Map<string, PastOrder[]>();
@@ -139,16 +145,78 @@ type Shot = {
   photos: ImageSourcePropType[];
   source: ImageSourcePropType;
   held: boolean;
+  videos: string[];
+  sold: number;
+  rank?: number;
 };
 
 const serif = Platform.OS === "ios" ? "Georgia" : "serif";
+
+function needsMark(source: ImageSourcePropType) {
+  if (typeof source === "number") return true;
+  const uri = sourceUri(source);
+  return Boolean(uri && !uri.includes("phw-"));
+}
 
 function sourceUri(source: ImageSourcePropType) {
   if (source && typeof source === "object" && !Array.isArray(source) && "uri" in source && typeof source.uri === "string") {
     return source.uri;
   }
-  return undefined;
+  return bundledPath(source);
 }
+
+function remotePhoto(photo: string, origin = houseOrigin()): ImageSourcePropType {
+  const local = bundledPhoto(photo);
+  if (local) return local;
+  return { uri: photo.startsWith("http") || photo.startsWith("file") || photo.startsWith("data:") ? photo : `${origin}${photo}` };
+}
+
+/** Every photo and video of each saree, in order. */
+function shotSlides(items: Shot[]): Slide[] {
+  return items.flatMap((item) => {
+    const photos = item.photos.length ? item.photos : [item.source];
+    const total = photos.length + item.videos.length;
+    const base = { id: item.id, name: item.name, price: item.price };
+    return [
+      ...photos.map((source, index): Slide => ({ ...base, key: index === 0 ? item.id : `${item.id}-${index}`, source, part: total > 1 ? `Photo ${index + 1}/${photos.length}` : undefined })),
+      ...item.videos.map((video, index): Slide => ({ ...base, key: `${item.id}-v${index}`, source: photos[0], video, part: "Video" })),
+    ];
+  });
+}
+
+function shareable(item: Shot): ImageSourcePropType[] {
+  return [...(item.photos.length ? item.photos : [item.source]), ...item.videos.map((uri) => ({ uri }))];
+}
+
+function orderSlides<T extends { id: string; name: string; qty: number }>(
+  lines: T[],
+  photo: (line: T) => ImageSourcePropType | null,
+  price: (line: T) => number,
+  more?: (id: string) => ImageSourcePropType[],
+): Slide[] {
+  return lines.flatMap((line, index) => {
+    const source = photo(line);
+    if (!source) return [];
+    const base = { name: line.name, price: price(line), note: `× ${line.qty}` };
+    const extra = more?.(line.id) ?? [];
+    return [{ key: String(index), source, ...base }, ...extra.map((item, at) => ({ key: `${index}-${at + 1}`, source: item, ...base }))];
+  });
+}
+
+const autoCategories: HouseCategory[] = AUTO_CATALOGS.map((item) => ({
+  id: item.id,
+  name: item.id === PREMIUM_ID ? `★ ${item.name}` : item.name,
+  kind: "saree",
+  ground: item.ground,
+}));
+
+const AUTO_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
+  [TOP_ID]: "trophy",
+  [FRESH_ID]: "sparkles",
+  [LOW_ID]: "pricetag",
+  [MEDIUM_ID]: "pricetags",
+  [PREMIUM_ID]: "diamond",
+};
 
 function localLibrary(): Shot[] {
   return pieces.map((item) => {
@@ -167,6 +235,8 @@ function localLibrary(): Shot[] {
       photos: photosOf(item.id),
       source: photoOf(item.id),
       held: false,
+      videos: [],
+      sold: 0,
     };
   });
 }
@@ -197,7 +267,7 @@ function App() {
   const [onHome, setOnHome] = useState(true);
   const [bandsOpen, setBandsOpen] = useState(false);
   const [bandFilter, setBandFilter] = useState<"all" | "trending">("all");
-  const [libraryMode, setLibraryMode] = useState(false);
+  const [libraryMode, setLibraryMode] = useState(true);
   const [albumFrom, setAlbumFrom] = useState<"home" | "collection">("home");
   const [libraryCols, setLibraryCols] = useState(3);
   const libraryColsRef = useRef(3);
@@ -206,8 +276,8 @@ function App() {
   const libraryOpen = useRef(false);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [photoAt, setPhotoAt] = useState(0);
-  const [zoomOpen, setZoomOpen] = useState(false);
-  const [peek, setPeek] = useState<{ source: ImageSourcePropType; name: string } | null>(null);
+  const [stageZoom, setStageZoom] = useState(false);
+  const [peek, setPeek] = useState<Peek | null>(null);
   const [viewerFrom, setViewerFrom] = useState<Page>("gallery");
   const [wish, setWish] = useState<Record<string, true>>({});
   const [tray, setTray] = useState<Record<string, number>>({});
@@ -303,6 +373,7 @@ function App() {
           if (saved.person && saved.at && Date.now() - saved.at < 30 * 24 * 60 * 60 * 1000) {
             if (live) {
               setPerson(saved.person);
+              if (saved.pin) setSessionPin(saved.pin);
               if (saved.person.role === "sales" || saved.person.role === "user") setHistory(orderBook.get(saved.person.id) ?? []);
               if (saved.pin && saved.person.phone) {
                 const who = saved.person;
@@ -372,7 +443,7 @@ function App() {
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== "granted") {
-        setLocNote("Location is off. Type the pin code.");
+        setLocNote("Location is off. Turn it on so the pin can be fetched.");
         return;
       }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
@@ -402,7 +473,7 @@ function App() {
       const written = [street, area, town, code].filter(Boolean).join(", ");
       setLocNote(written ? written : "Location found. Type the address if a line is missing.");
     } catch {
-      setLocNote("Could not read this place. Type the pin code.");
+      setLocNote("Could not read this place. Try fetch again.");
     } finally {
       setLocating(false);
     }
@@ -412,7 +483,34 @@ function App() {
     if (!person) return;
     setProfilePhone(person.phone);
     setProfileArea(person.area);
-  }, [person]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [person?.phone, person?.area]);
+
+  const personId = person?.id;
+  const personRole = person?.role;
+  useEffect(() => {
+    if (!personId || !personRole || personRole === "super") return;
+    let live = true;
+    const pull = () =>
+      void refreshPerms(personId, personRole).then((fresh) => {
+        if (!live || !fresh) return;
+        setPerson((current) =>
+          current && current.id === personId && JSON.stringify(current.perms ?? null) !== JSON.stringify(fresh.perms ?? null)
+            ? { ...current, perms: fresh.perms }
+            : current,
+        );
+      });
+    pull();
+    const timer = setInterval(pull, 30000);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") pull();
+    });
+    return () => {
+      live = false;
+      clearInterval(timer);
+      sub.remove();
+    };
+  }, [personId, personRole]);
 
   useEffect(() => {
     if (!person || (person.role !== "sales" && person.role !== "user")) return;
@@ -432,8 +530,8 @@ function App() {
   useEffect(() => {
     if (!person || page !== "gallery") return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (zoomOpen) {
-        setZoomOpen(false);
+      if (peek) {
+        setPeek(null);
         return true;
       }
       if (query.trim()) {
@@ -444,15 +542,15 @@ function App() {
         if (albumFrom === "collection") {
           setBandsOpen(true);
           setBandFilter("all");
-          setLibraryMode(false);
+          setLibraryMode(true);
         } else {
           setOnHome(true);
           setBandsOpen(false);
         }
         return true;
       }
-      if (!onHome && libraryMode) {
-        setLibraryMode(false);
+      if (!onHome && !libraryMode) {
+        setLibraryMode(true);
         return true;
       }
       if (!onHome) {
@@ -463,14 +561,13 @@ function App() {
       return false;
     });
     return () => sub.remove();
-  }, [albumFrom, bandsOpen, libraryMode, onHome, page, person, query, zoomOpen]);
+  }, [albumFrom, bandsOpen, libraryMode, onHome, page, peek, person, query]);
 
   useEffect(() => {
     if (!person || page === "gallery") return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (peek) setPeek(null);
-      else if (zoomOpen) setZoomOpen(false);
-      else if (page === "viewer") setPage(viewerFrom === "wishlist" ? "wishlist" : "gallery");
+            else if (page === "viewer") setPage(viewerFrom === "wishlist" ? "wishlist" : "gallery");
       else if (page === "order") setPage("cart");
       else if (page === "cart") setPage(cartFrom === "viewer" ? "viewer" : cartFrom === "profile" ? "profile" : "gallery");
       else if (page === "wishlist") setPage(menuFrom === "profile" ? "profile" : "gallery");
@@ -479,7 +576,7 @@ function App() {
       return true;
     });
     return () => sub.remove();
-  }, [cartFrom, menuFrom, page, peek, person, viewerFrom, zoomOpen]);
+  }, [cartFrom, menuFrom, page, peek, person, viewerFrom]);
 
   useEffect(() => {
     if (page !== "order") {
@@ -491,8 +588,25 @@ function App() {
     void loadPlace();
   }, [page, postcode]);
 
+  const fieldDispatcher = (person?.role === "sales" || person?.role === "user") && canRep(person, "dispatch");
+  const fieldApprover = (person?.role === "sales" || person?.role === "user") && canRep(person, "approve");
+  const readsBook = Boolean(person) && ((person?.role !== "sales" && person?.role !== "user") || fieldDispatcher || fieldApprover);
   useEffect(() => {
-    if (!person || person.role === "sales" || person.role === "user") return;
+    if (!person) return;
+    const { id, phone, role } = person;
+    void deskPushToken().then((token) => {
+      if (!token) return;
+      return fetch(`${houseOrigin()}/api/push`, {
+        method: "POST",
+        headers: houseHeaders(true),
+        body: JSON.stringify({ token, phone, role, by: id }),
+      });
+    }).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [person?.id]);
+
+  useEffect(() => {
+    if (!readsBook) return;
     let live = true;
     async function pull() {
       try {
@@ -515,7 +629,7 @@ function App() {
       clearInterval(timer);
       sub.remove();
     };
-  }, [person]);
+  }, [readsBook, personId]);
 
   useEffect(() => {
     let live = true;
@@ -530,7 +644,7 @@ function App() {
       setReached(true);
       const remote = house.pieces;
       const stamp = `${(house.sections ?? []).map((item) => item.title + item.collectionId + (item.font ?? "") + (item.color ?? "") + (item.photo ?? "") + (item.trending ? "1" : "0")).join(",")}@${house.categories.map((item) => item.id + item.name).join(",")}@${remote
-        .map((item) => `${item.id}:${item.name}:${item.collectionId}:${item.held ? "hold" : "sell"}:${(item.photos?.length ? item.photos : [item.photo]).join(",")}`)
+        .map((item) => `${item.id}:${item.name}:${item.price}:${item.mrp}:${item.stock}:${item.collectionId}:${item.held ? "hold" : "sell"}:${item.sold ?? 0}:${(item.videos ?? []).join(",")}:${(item.photos?.length ? item.photos : [item.photo]).join(",")}`)
         .join("|")}`;
       if (stamp === seen.current) return;
       seen.current = stamp;
@@ -549,13 +663,10 @@ function App() {
       setHomeSections(house.sections ?? fallbackSections);
       setRemoteCategories(house.categories.filter((item) => item.kind === "saree"));
       const origin = house.origin;
-      const shotOf = (photo: string) => {
-        const url = photo.startsWith("http") ? photo : `${origin}${photo}`;
-        return { uri: photo.includes("/cloth/") ? `${url}?v=2` : url };
-      };
+      const shotOf = (photo: string) => remotePhoto(photo, origin);
       const categoryName = (id: string, fallback: string) => house.categories.find((item) => item.id === id)?.name || fallback;
       setLibrary(
-        remote.filter((item) => item.kind === "saree").map((item) => {
+        rankSold(remote.filter((item) => item.kind === "saree").map((item): Shot => {
           const photos = (item.photos?.length ? item.photos : [item.photo]).map(shotOf);
           return {
             id: item.id,
@@ -571,8 +682,10 @@ function App() {
             photos,
             source: photos[0],
             held: Boolean(item.held),
+            videos: (item.videos ?? []).map((video) => (video.startsWith("http") ? video : `${origin}${video}`)),
+            sold: item.sold ?? 0,
           };
-        }),
+        })),
       );
     }
     void pull();
@@ -589,7 +702,9 @@ function App() {
 
   const catalogBusy = reached === null;
   const fieldLogin = person?.role === "sales" || person?.role === "user";
-  const shelf = fieldLogin ? library.filter((item) => !item.held && item.stock > 0) : library;
+  const canSell = canRep(person, "order");
+  const canHold = canRep(person, "hold");
+  const shelf = fieldLogin ? library.filter((item) => (canHold || !item.held) && item.stock > 0) : library;
 
   const albums = useMemo(() => {
     const rows = remoteCategories.map((item) => ({
@@ -599,48 +714,64 @@ function App() {
       ground: item.ground,
       cover: catalogBusy ? null : (shelf.find((shot) => shot.collectionId === item.id) ?? null),
     }));
-    return fieldLogin ? rows.filter((item) => item.cover || catalogBusy) : rows;
+    const auto = AUTO_CATALOGS.map((item) => ({
+      id: item.id,
+      name: item.name,
+      kind: "saree" as Kind,
+      ground: item.ground,
+      cover: catalogBusy ? null : (inCatalogList(shelf, item.id)[0] ?? null),
+    })).filter((item) => item.id !== FRESH_ID || item.cover);
+    return [...auto, ...(fieldLogin ? rows.filter((item) => item.cover || catalogBusy) : rows)];
   }, [catalogBusy, person, remoteCategories, shelf]);
 
-  const activeAlbum = albums.find((item) => item.id === collectionId) ?? albums[0];
+  const activeAlbum = albums.find((item) => item.id === collectionId) ?? albums.find((item) => !autoCatalog(item.id)) ?? albums[0];
+  const activeAuto = autoCatalog(activeAlbum?.id);
   const rail = shelf
-    .filter((item) => item.collectionId === activeAlbum?.id)
+    .filter((item) => inCatalog(item, activeAlbum?.id))
     .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
   const needle = query.trim().toLowerCase();
   const folderView = bandsOpen && bandFilter === "all" && !libraryMode;
   const libraryAll = bandsOpen && bandFilter === "all" && libraryMode;
   const gridData = (needle
-    ? shelf.filter((item) => `${item.name} ${item.collectionName}`.toLowerCase().includes(needle))
+    ? shelf.filter((item) => `${item.name} ${item.collectionName} ${autoCatalog(rangeOf(item))?.name ?? ""} ${item.rank ? "most sold bestseller" : ""}`.toLowerCase().includes(needle))
     : onHome || folderView || (bandsOpen && bandFilter === "trending")
       ? []
       : libraryAll
         ? shelf
         : rail
-  ).sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
+  ).sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u"))).sort(catalogOrder(needle ? null : activeAlbum?.id));
   const focus = shelf.find((item) => item.id === focusId) ?? null;
   const lines = useMemo(
     () =>
       Object.entries(tray)
         .map(([id, qty]) => {
           const shot = shelf.find((item) => item.id === id);
-          return shot && qty > 0 ? { shot, qty } : null;
+          return shot && !shot.held && qty > 0 ? { shot, qty } : null;
         })
         .filter((line): line is { shot: Shot; qty: number } => line !== null),
     [shelf, tray],
   );
   const total = lines.reduce((sum, line) => sum + line.shot.price * line.qty, 0);
   const count = lines.reduce((sum, line) => sum + line.qty, 0);
-  const wishCount = Object.keys(wish).length;
   const wished = shelf.filter((item) => wish[item.id]);
+  const wishCount = wished.length;
   const tablet = width >= 700;
   const inLibrary = libraryAll && !needle;
+  const librarySlides = inLibrary ? shotSlides(gridData) : [];
+  const byId = new Map(inLibrary ? gridData.map((item) => [item.id, item]) : []);
+  const cells: { key: string; item: Shot; slide?: Slide }[] = inLibrary
+    ? librarySlides.flatMap((slide) => {
+        const item = byId.get(slide.id ?? "");
+        return item ? [{ key: slide.key, item, slide }] : [];
+      })
+    : gridData.map((item) => ({ key: item.id, item }));
   const cols = inLibrary ? libraryCols : width >= 1024 ? 4 : tablet ? 3 : 2;
   const side = inLibrary ? 0 : tablet ? 24 : 16;
   const gap = inLibrary ? 2 : 12;
   const tile = Math.floor((width - side * 2 - gap * (cols - 1)) / cols);
   const thumb = Math.floor((width - 32 - 18) / (tablet ? 6 : 4));
   libraryColsRef.current = libraryCols;
-  libraryOpen.current = inLibrary;
+  libraryOpen.current = inLibrary && !peek;
   const libraryPinch = useMemo(
     () =>
       PanResponder.create({
@@ -677,11 +808,11 @@ function App() {
       }),
     [width],
   );
-  const hero = Math.min(Math.round(width * (tablet ? 0.62 : 1.05)), Math.round(height * 0.5));
+  const hero = Math.min(Math.round(width * (tablet ? 0.92 : 1.42)), Math.round(height * 0.62));
 
   function add(id: string) {
     const shot = shelf.find((item) => item.id === id);
-    if (!shot) return;
+    if (!shot || shot.held || !canSell) return;
     setTray((current) => {
       const next = (current[id] ?? 0) + 1;
       if (next > shot.stock) return current;
@@ -702,21 +833,21 @@ function App() {
     const found = library.find((item) => item.id === id);
     if (found) return found.source;
     if (!photo) return null;
-    const uri = photo.startsWith("http") || photo.startsWith("file") || photo.startsWith("data:") ? photo : `${houseOrigin()}${photo}`;
-    return { uri };
+    return remotePhoto(photo);
   }
 
-  function showSection(section: HouseSection) {
+  function showSection(section: HouseSection, from: "home" | "collection" = "home") {
     setCollectionId(section.collectionId);
     setOnHome(false);
     setBandsOpen(false);
-    setAlbumFrom("home");
+    setBandFilter("all");
+    setAlbumFrom(from);
     setQuery("");
   }
 
   function openShot(shot: Shot) {
     setViewerFrom(page === "wishlist" ? "wishlist" : "gallery");
-    setZoomOpen(false);
+    setStageZoom(false);
     setFocusId(shot.id);
     setPhotoAt(0);
     setPage("viewer");
@@ -728,15 +859,11 @@ function App() {
   }
 
   function openOrder() {
-    if (count === 0) return;
+    if (count === 0 || !canSell) return;
     setPage("order");
   }
 
   function goBack() {
-    if (zoomOpen) {
-      setZoomOpen(false);
-      return;
-    }
     if (page === "viewer") {
       setPage(viewerFrom === "wishlist" ? "wishlist" : "gallery");
       return;
@@ -770,7 +897,9 @@ function App() {
     setPage("gallery");
     setTray({});
     setWish({});
-    setZoomOpen(false);
+    setStageZoom(false);
+    setPeek(null);
+    setDeskOrders([]);
     void FileSystem.deleteAsync(bagFile, { idempotent: true }).catch(() => {});
   }
 
@@ -810,6 +939,7 @@ function App() {
         lat: 0,
         lng: 0,
         deskCode: order.code,
+        status: order.status ?? "placed",
       }));
       const merged = [...mapped, ...(orderBook.get(rep.id) ?? [])]
         .filter((order, index, all) => all.findIndex((item) => item.id === order.id) === index)
@@ -817,6 +947,7 @@ function App() {
         .slice(0, 300);
       orderBook.set(rep.id, merged);
       setHistory(merged);
+      setReading((current) => (current ? merged.find((item) => item.id === current.id) ?? current : current));
       void persistOrders();
     } catch {
       /* offline — the local book stays */
@@ -858,6 +989,7 @@ function App() {
   }
 
   function showPhoto(at: number) {
+    setStageZoom(false);
     setPhotoAt(at);
   }
 
@@ -1041,18 +1173,68 @@ function App() {
   }
 
   async function setHold(id: string, held: boolean) {
+    if (!canHold) return;
     setLibrary((current) => current.map((item) => (item.id === id ? { ...item, held } : item)));
     try {
       const response = await fetch(`${houseOrigin()}/api/hold`, {
         method: "POST",
         headers: houseHeaders(true),
-        body: JSON.stringify({ id, held }),
+        body: JSON.stringify({ id, held, by: person?.id }),
       });
       if (!response.ok) throw new Error("hold");
     } catch {
       setLibrary((current) => current.map((item) => (item.id === id ? { ...item, held: !held } : item)));
     }
   }
+
+  async function moveOrder(id: string, status: string) {
+    const deciding = status === "placed" || status === "rejected";
+    if (!person || (deciding ? !canRep(person, "approve") : !canRep(person, "dispatch"))) {
+      return deciding ? "This login does not have the approve permission." : "This login does not have the dispatch permission.";
+    }
+    const error = await sendOrderStatus(id, status, person.id);
+    if (!error) {
+      const step = { status, by: person.name, at: new Date().toISOString() };
+      setDeskOrders((current) => current.map((order) => (order.id === id ? { ...order, status, activity: [...(order.activity ?? []), step] } : order)));
+    }
+    return error;
+  }
+
+  const cartFor = (id: string) => (canSell && !shelf.find((item) => item.id === id)?.held ? () => add(id) : undefined);
+  const openShots = (items: Shot[], id: string) => setPeek(peekOf(shotSlides(items), id));
+  const pastSlides = (order: PastOrder) => orderSlides(order.lines, (line) => clothPhoto(line.id, line.photo), (line) => line.amount, (id) => library.find((item) => item.id === id)?.photos.slice(1) ?? []);
+  const cartSlides = lines.flatMap((line) => shotSlides([line.shot]).map((slide) => ({ ...slide, id: undefined, note: `× ${line.qty}` })));
+  const peekLayer = peek ? (
+    <PhotoSlider
+      peek={peek}
+      noteFor={(slide) => (slide.id && shelf.find((item) => item.id === slide.id)?.held ? "On hold" : undefined)}
+      onClose={() => setPeek(null)}
+      actions={(slide) => {
+        const shot = slide.id ? shelf.find((item) => item.id === slide.id) : undefined;
+        if (!shot) return null;
+        const qty = tray[shot.id] ?? 0;
+        const saved = Boolean(wish[shot.id]);
+        return (
+          <>
+            {canHold ? (
+              <IconAction
+                icon={shot.held ? "checkmark" : "close"}
+                label={shot.held ? "Put on sale" : "Put on hold"}
+                on
+                tone={shot.held ? "#1f7a4d" : "#9e2b45"}
+                onPress={() => void setHold(shot.id, !shot.held)}
+              />
+            ) : null}
+            <IconAction icon={saved ? "heart" : "heart-outline"} label="Favourite" on={saved} onPress={() => toggleWish(shot.id)} />
+            {canSell && !shot.held && qty > 0 ? <IconAction icon="remove" label="Remove one" onPress={() => setQty(shot.id, qty - 1)} /> : null}
+            {canSell && !shot.held ? (
+              <IconAction icon={qty > 0 ? "cart" : "cart-outline"} label="Add to cart" on={qty > 0} badge={qty} onPress={() => add(shot.id)} />
+            ) : null}
+          </>
+        );
+      }}
+    />
+  ) : null;
 
   if (person.role === "super" || person.role === "admin") {
     return (
@@ -1068,6 +1250,7 @@ function App() {
         orders={deskOrders}
         reached={reached}
         onHold={(id, held) => void setHold(id, held)}
+        onMove={moveOrder}
       />
     );
   }
@@ -1075,7 +1258,6 @@ function App() {
   if (page === "slip" && reading) {
     return (
       <View style={[styles.paper, styles.slipPage, { paddingBottom: insets.bottom }]}>
-        {peek ? <PhotoPeek source={peek.source} name={peek.name} onClose={() => setPeek(null)} /> : null}
         <StatusBar style="dark" />
         <View style={styles.backBar}>
           <BackButton onPress={goBack} />
@@ -1099,6 +1281,7 @@ function App() {
                 {reading.deskCode ? "The desk has this order" : "Saved on this phone · desk not connected"}
               </Text>
             </View>
+            {reading.deskCode ? <DispatchBar status={reading.status} /> : null}
             <View style={styles.slipWho}>
               <Text style={styles.slipWhoName}>{reading.buyer}</Text>
               {reading.shop && reading.shop !== reading.buyer ? <Text style={styles.slipLine}>{reading.shop}</Text> : null}
@@ -1109,15 +1292,10 @@ function App() {
               {reading.note ? <Text style={styles.slipNote}>{reading.note}</Text> : null}
             </View>
             <View style={styles.slipRule} />
+            <OrderCarousel key={reading.id} slides={pastSlides(reading)} onOpen={setPeek} />
             {reading.lines.map((line, lineIndex) => {
-              const photo = clothPhoto(line.id, line.photo);
               return (
                 <View key={`${reading.id}-${lineIndex}`} style={styles.orderShot}>
-                  <OrderThumb
-                    photo={photo}
-                    name={`${line.name} × ${line.qty}`}
-                    onOpen={() => photo && setPeek({ source: photo, name: line.name })}
-                  />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.slipItemName} numberOfLines={2}>{line.name}</Text>
                     <Text style={styles.slipItemMeta}>× {line.qty}</Text>
@@ -1141,6 +1319,7 @@ function App() {
         <Pressable onPress={() => setPage("gallery")}>
           <Text style={styles.slipBack}>Back to the gallery</Text>
         </Pressable>
+        {peekLayer}
       </View>
     );
   }
@@ -1148,6 +1327,7 @@ function App() {
   if (page === "cart") {
     return (
       <View style={styles.paper}>
+        {peekLayer}
         <StatusBar style="dark" />
         <View style={styles.backBar}>
           <BackButton onPress={goBack} />
@@ -1160,7 +1340,9 @@ function App() {
           ) : (
             lines.map((line) => (
               <View key={line.shot.id} style={styles.line}>
-                <Image source={line.shot.source} style={styles.thumb} />
+                <Pressable onPress={() => setPeek(peekOf(cartSlides, line.shot.id))}>
+                  <Image source={line.shot.source} style={styles.thumb} resizeMode="contain" />
+                </Pressable>
                 <View style={styles.lineCopy}>
                   {line.shot.brand ? <Text style={styles.brandLine}>{line.shot.brand}</Text> : null}
                   <Text style={styles.lineName}>{line.shot.name}</Text>
@@ -1196,6 +1378,7 @@ function App() {
     const fullAddress = [address.trim(), place.trim(), city.trim(), postcode.trim() && `Pin ${postcode.trim()}`].filter(Boolean).join(", ");
     return (
       <KeyboardAvoidingView style={styles.store} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+        {peekLayer}
         <StatusBar style="dark" />
         <View style={styles.navyBar}>
           <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
@@ -1210,6 +1393,7 @@ function App() {
               ? "Confirm your delivery address. The house packs and dispatches once the order is in."
               : "Write the client and the full address. Use this location fills the street, area, city, and pin."}
           </Text>
+          <OrderCarousel slides={cartSlides} height={220} onOpen={setPeek} />
           <View style={styles.signCard}>
             <Text style={styles.signLabel}>{person.role === "user" ? "Deliver to" : "Client"}</Text>
             {person.role === "user" ? (
@@ -1224,9 +1408,9 @@ function App() {
             <Field label="Street, building" value={address} onChange={setAddress} multiline />
             <Field label="Area" value={place} onChange={setPlace} />
             <Field label="City" value={city} onChange={setCity} />
-            <Field label="Pin code" value={postcode} onChange={(value) => setPostcode(value.replace(/\D/g, "").slice(0, 6))} keyboard="number-pad" />
+            <Field label="Pin code" value={postcode || (locating ? "Fetching…" : "")} onChange={() => undefined} keyboard="number-pad" locked />
             <Pressable style={styles.fetchBtn} disabled={locating} onPress={() => void loadPlace()}>
-              <Text style={styles.fetchBtnText}>{locating ? "Finding this place…" : "Use this location"}</Text>
+              <Text style={styles.fetchBtnText}>{locating ? "Finding this place…" : postcode ? "Pin fetched · locked" : "Fetch pin from this place"}</Text>
             </Pressable>
             {locNote ? <Text style={styles.locNote}>{locNote}</Text> : null}
             <Field label="Note for the house" value={note} onChange={setNote} multiline />
@@ -1236,7 +1420,9 @@ function App() {
             <Text style={styles.signLabel}>Your pieces</Text>
             {lines.map((line) => (
               <View key={line.shot.id} style={styles.line}>
-                <Image source={line.shot.source} style={styles.thumb} />
+                <Pressable onPress={() => setPeek(peekOf(cartSlides, line.shot.id))}>
+                  <Image source={line.shot.source} style={styles.thumb} resizeMode="contain" />
+                </Pressable>
                 <View style={styles.lineCopy}>
                   <Text style={styles.lineName}>{line.shot.name}</Text>
                   <Text style={styles.muted}>
@@ -1353,29 +1539,6 @@ function App() {
             </Pressable>
           </View>
           <View style={styles.signCard}>
-            <Text style={styles.signLabel}>Your permissions</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-              {PERMISSIONS.map((item) => {
-                const on = canRep(person, item.id);
-                return (
-                  <View
-                    key={item.id}
-                    style={{
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                      borderRadius: 999,
-                      backgroundColor: on ? "#7a1f3f" : "#efe7e2",
-                    }}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: "700", color: on ? "#fff" : "#9a8f88" }}>
-                      {on ? "✓ " : ""}{permLabel(item.id)}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          </View>
-          <View style={styles.signCard}>
             <Text style={styles.signLabel}>Delivery details</Text>
             <Field
               label="Phone · required"
@@ -1402,6 +1565,13 @@ function App() {
             </Pressable>
           </View>
           <View style={styles.menuCard}>
+            {fieldDispatcher || fieldApprover ? (
+              <Pressable style={styles.menuRow} onPress={() => setPage("dispatch")}>
+                <Ionicons name="car-outline" size={18} color="#7a1f3f" style={{ marginRight: 10 }} />
+                <Text style={styles.menuText}>{fieldApprover ? "Approve orders" : "Dispatch orders"}</Text>
+                <Ionicons name="chevron-forward" size={18} color="#7a1f3f" />
+              </Pressable>
+            ) : null}
             <Pressable style={styles.menuRow} onPress={() => setPage("history")}>
               <Ionicons name="receipt-outline" size={18} color="#7a1f3f" style={{ marginRight: 10 }} />
               <Text style={styles.menuText}>Order history</Text>
@@ -1437,10 +1607,29 @@ function App() {
     );
   }
 
+  if (page === "dispatch" && (fieldDispatcher || fieldApprover)) {
+    return (
+      <View style={styles.store}>
+        <StatusBar style="dark" />
+        <View style={styles.navyBar}>
+          <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
+            <Ionicons name="chevron-back" size={22} color="#7a1f3f" />
+          </Pressable>
+          <Text style={styles.wishTitle}>{fieldApprover && !fieldDispatcher ? "Approve" : "Dispatch"}</Text>
+          <Text style={styles.wishCount}>{deskOrders.filter((order) => order.status === "review" || order.status === "placed" || order.status === "packed" || !order.status).length}</Text>
+        </View>
+        <ScrollView style={styles.fill} contentContainerStyle={[styles.orderPad, { paddingBottom: 36 + insets.bottom }]} keyboardShouldPersistTaps="handled">
+          <OrderBook orders={deskOrders} library={library} onPeek={setPeek} onMove={fieldDispatcher ? moveOrder : undefined} onDecide={fieldApprover ? moveOrder : undefined} />
+        </ScrollView>
+        {peekLayer}
+      </View>
+    );
+  }
+
   if (page === "history") {
     return (
       <View style={styles.paper}>
-        {peek ? <PhotoPeek source={peek.source} name={peek.name} onClose={() => setPeek(null)} /> : null}
+        {peekLayer}
         <StatusBar style="dark" />
         <View style={styles.backBar}>
           <BackButton onPress={goBack} />
@@ -1471,6 +1660,7 @@ function App() {
               {[order.pin ? `Pin ${order.pin}` : "", order.address, order.place].filter(Boolean).join(" · ")}
             </Text>
             <Text style={styles.histMeta}>{writtenAt(order.at)}</Text>
+            {order.deskCode ? <StatusChip status={order.status} /> : null}
             <View style={styles.orderShotRow}>
               {order.lines.map((line, lineIndex) => {
                 const photo = clothPhoto(line.id, line.photo);
@@ -1479,7 +1669,7 @@ function App() {
                     key={`${order.id}-${lineIndex}`}
                     photo={photo}
                     name={`${line.name} × ${line.qty}`}
-                    onOpen={() => photo && setPeek({ source: photo, name: line.name })}
+                    onOpen={() => setPeek(peekOf(pastSlides(order), String(lineIndex)))}
                   />
                 );
               })}
@@ -1495,6 +1685,7 @@ function App() {
   if (page === "wishlist") {
     return (
       <View style={styles.store}>
+        {peekLayer}
         <StatusBar style="dark" />
         <View style={styles.navyBar}>
           <Pressable onPress={goBack} hitSlop={12} style={styles.iconBtn}>
@@ -1528,8 +1719,9 @@ function App() {
               qty={tray[item.id] ?? 0}
               onLess={() => setQty(item.id, (tray[item.id] ?? 0) - 1)}
               onOpen={() => openShot(item)}
+              onPeek={() => openShots(wished, item.id)}
               onWish={() => toggleWish(item.id)}
-              onAdd={() => add(item.id)}
+              onAdd={cartFor(item.id)}
             />
           )}
         />
@@ -1551,61 +1743,91 @@ function App() {
 
   if (page === "viewer" && focus) {
     const shot = focus;
-    const at = Math.min(photoAt, Math.max(shot.photos.length - 1, 0));
-    const photos = shot.photos.map((source, photoIndex) => ({ key: `${shot.id}-${photoIndex}`, source }));
+    const media = shotSlides([shot]);
+    const at = Math.min(photoAt, Math.max(media.length - 1, 0));
+    const current = media[at];
     const off = shot.mrp > shot.price ? Math.round((1 - shot.price / shot.mrp) * 100) : 0;
     const saved = Boolean(wish[shot.id]);
     const others = shelf.filter((item) => item.collectionId === shot.collectionId && item.id !== shot.id);
-    const shown = shot.photos.length > 4 ? 3 : shot.photos.length;
-    const extra = shot.photos.length - shown;
+    const siblings = viewerFrom === "wishlist" ? wished : gridData.some((item) => item.id === shot.id) ? gridData : shelf.filter((item) => item.collectionId === shot.collectionId);
+    const spotAt = siblings.findIndex((item) => item.id === shot.id);
+    const many = media.length > 1;
+    const range = autoCatalog(rangeOf(shot));
+    const mark = highlightOf(shot);
+    const stepViewer = (dir: number) => {
+      if (many && media[at + dir]) {
+        showPhoto(at + dir);
+        return;
+      }
+      const next = siblings[spotAt + dir];
+      if (spotAt >= 0 && next) {
+        setFocusId(next.id);
+        showPhoto(dir < 0 ? Math.max(0, shotSlides([next]).length - 1) : 0);
+      }
+    };
+    const openZoom = () => {
+      setStageZoom(false);
+      setPeek(peekOf(spotAt >= 0 ? shotSlides(siblings) : media, current.key));
+    };
+    const canBack = at > 0 || spotAt > 0;
+    const canNext = at < media.length - 1 || (spotAt >= 0 && spotAt < siblings.length - 1);
+    const navCount = canBack || canNext ? 3 : 1;
     return (
       <View style={styles.product}>
         <StatusBar style="dark" />
-        <ScrollView style={styles.productScroll} contentContainerStyle={styles.productBody} nestedScrollEnabled>
-          <View style={styles.stage}>
-            <Zoomable
-              source={photos[at]?.source ?? shot.source}
-              width={width}
-              height={hero}
-              resetKey={`${shot.id}-${at}`}
-              onSwipe={(dir) => showPhoto(Math.min(Math.max(at + dir, 0), photos.length - 1))}
-            />
-            <Pressable style={styles.zoomChip} onPress={() => setZoomOpen(true)}>
+        <View style={[styles.productTop, { paddingTop: Math.max(insets.top, 28) + 4, paddingBottom: 6 }]}>
+          <BackButton onPress={goBack} />
+          <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
+            <Pressable style={styles.zoomChip} onPress={openZoom} accessibilityLabel="Zoom">
               <Ionicons name="scan-outline" size={16} color="#fff" />
               <Text style={styles.zoomChipText}>Zoom</Text>
             </Pressable>
-            <View style={styles.photoPill}>
-              <Text style={styles.photoPillText}>
-                {at + 1}/{shot.photos.length}
-              </Text>
-            </View>
+            <Pressable style={styles.heartHit} onPress={() => toggleWish(shot.id)} accessibilityLabel="Favourite">
+              <Ionicons name={saved ? "heart" : "heart-outline"} size={22} color={saved ? "#7a1f3f" : "#38221e"} />
+            </Pressable>
           </View>
-          {shot.photos.length > 1 ? (
-            <View style={styles.thumbs}>
-              {shot.photos.slice(0, shown).map((source, photoIndex) => (
-                <Pressable key={`${shot.id}-thumb-${photoIndex}`} onPress={() => showPhoto(photoIndex)}>
+        </View>
+        <ScrollView style={styles.productScroll} contentContainerStyle={styles.productBody} nestedScrollEnabled scrollEnabled={!stageZoom}>
+          <View style={styles.stage}>
+            {current.video ? (
+              peek ? <View style={{ width, height: hero, backgroundColor: "#000" }} /> : <ClothVideo key={current.key} uri={current.video} width={width} height={hero} />
+            ) : (
+              <ZoomPhoto
+                key={`${current.key}-${peek ? "away" : "here"}`}
+                source={current.source}
+                width={width}
+                height={hero}
+                background="#fff"
+                inline
+                onTap={openZoom}
+                onSwipe={stepViewer}
+                onZoom={setStageZoom}
+              />
+            )}
+          </View>
+          {navCount > 1 ? (
+            <View style={{ paddingTop: 10 }}>
+              <StepArrows
+                at={!canBack ? 0 : !canNext ? 2 : 1}
+                count={navCount}
+                onStep={stepViewer}
+                label={many ? `${at + 1} / ${media.length}` : `${spotAt + 1} / ${siblings.length}`}
+              />
+            </View>
+          ) : null}
+          {many ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbs}>
+              {media.map((item, photoIndex) => (
+                <Pressable key={`${item.key}-thumb`} onPress={() => showPhoto(photoIndex)} onLongPress={() => setPeek({ slides: media, at: photoIndex })}>
                   <Image
-                    source={source}
+                    source={item.source}
+                    resizeMode="contain"
                     style={[styles.thumbPhoto, { width: thumb, height: thumb }, photoIndex === at && styles.thumbOn]}
                   />
+                  {item.video ? <PlayMark small /> : null}
                 </Pressable>
               ))}
-              {extra > 0 ? (
-                <Pressable
-                  style={{ width: thumb, height: thumb }}
-                  onPress={() => {
-                    showPhoto(shown);
-                    setZoomOpen(true);
-                  }}
-                >
-                  <Image source={shot.photos[shown]} style={[styles.thumbPhoto, { width: thumb, height: thumb }]} />
-                  <View style={[styles.viewMore, { width: thumb, height: thumb }]}>
-                    <Text style={styles.viewMoreText}>View more</Text>
-                    <Text style={styles.viewMoreCount}>+{extra}</Text>
-                  </View>
-                </Pressable>
-              ) : null}
-            </View>
+            </ScrollView>
           ) : null}
           <View style={styles.productCopy}>
             <Text style={styles.brandLine} numberOfLines={1}>{shot.collectionName}</Text>
@@ -1616,12 +1838,18 @@ function App() {
               {off > 0 ? <Text style={styles.offTag}>{off}% off</Text> : null}
             </View>
             <View style={styles.factRow}>
+              {mark ? <Text style={[styles.fact, { backgroundColor: "#b5651d", borderColor: "#b5651d", color: "#fff", fontWeight: "800" }]}>{shot.rank ? `★ ${mark}` : mark}</Text> : null}
+              {isPremium(shot) ? <Text style={[styles.fact, styles.premiumFact]}>★ Premium</Text> : range ? <Text style={[styles.fact, { color: range.ground, borderColor: range.ground, fontWeight: "700" }]}>{range.name}</Text> : null}
+              {shot.held ? <Text style={[styles.fact, { backgroundColor: "#9e2b45", color: "#fff" }]}>On hold</Text> : null}
               <Text style={styles.fact}>{shot.fabric}</Text>
               <Text style={styles.fact}>{shot.stock} in stock</Text>
               {shot.photos.length > 1 ? <Text style={styles.fact}>{shot.photos.length} photos</Text> : null}
+              {shot.videos.length > 0 ? <Text style={styles.fact}>{shot.videos.length} video{shot.videos.length > 1 ? "s" : ""}</Text> : null}
             </View>
+            {canHold ? <HoldSignal held={shot.held} onHold={(held) => void setHold(shot.id, held)} /> : null}
             <ClothActions
-              sources={shot.photos}
+              sources={shareable(shot)}
+              hasVideo={shot.videos.length > 0}
               name={shot.name}
               price={shot.price}
               mrp={shot.mrp}
@@ -1641,8 +1869,9 @@ function App() {
                       qty={tray[item.id] ?? 0}
               onLess={() => setQty(item.id, (tray[item.id] ?? 0) - 1)}
                       onOpen={() => openShot(item)}
+                      onPeek={() => openShots(others, item.id)}
                       onWish={() => toggleWish(item.id)}
-                      onAdd={() => add(item.id)}
+                      onAdd={cartFor(item.id)}
                     />
                   ))}
                 </ScrollView>
@@ -1655,7 +1884,7 @@ function App() {
             <Ionicons name={saved ? "heart" : "heart-outline"} size={18} color={saved ? "#7a1f3f" : "#38221e"} />
             <Text style={[styles.wishBtnText, saved && styles.wishBtnTextOn]}>{saved ? "Saved" : "Wishlist"}</Text>
           </Pressable>
-          {(tray[shot.id] ?? 0) > 0 ? (
+          {!canSell || shot.held ? null : (tray[shot.id] ?? 0) > 0 ? (
             <View style={[styles.cartBtn, styles.qtyBar]}>
               <Pressable onPress={() => setQty(shot.id, (tray[shot.id] ?? 0) - 1)} hitSlop={10}>
                 <Ionicons name="remove" size={22} color="#fff" />
@@ -1671,10 +1900,6 @@ function App() {
             </Pressable>
           )}
         </View>
-        <BackButton floating onPress={goBack} />
-        <Pressable style={[styles.heartHit, styles.heartFloat]} onPress={() => toggleWish(shot.id)}>
-          <Ionicons name={saved ? "heart" : "heart-outline"} size={22} color={saved ? "#7a1f3f" : "#38221e"} />
-        </Pressable>
         {count > 0 ? (
           <Pressable style={[styles.orderLink, { paddingBottom: 12 + insets.bottom }]} onPress={openCart}>
             <Text style={styles.orderLinkText}>
@@ -1682,35 +1907,7 @@ function App() {
             </Text>
           </Pressable>
         ) : null}
-        {zoomOpen ? (
-          <View style={[styles.zoomPage, { paddingBottom: insets.bottom }]}>
-            <View style={styles.zoomTop}>
-              <BackButton onPress={() => setZoomOpen(false)} />
-              <Text style={styles.zoomCount}>
-                {at + 1}/{shot.photos.length}
-              </Text>
-            </View>
-            <Zoomable
-              source={photos[at]?.source ?? shot.source}
-              width={width}
-              height={Math.round(height * 0.62)}
-              resetKey={`full-${shot.id}-${at}`}
-              captureTap
-              onSwipe={(dir) => showPhoto(Math.min(Math.max(at + dir, 0), photos.length - 1))}
-            />
-            <Text style={styles.zoomHint}>Pinch or double-tap to zoom</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbs}>
-              {shot.photos.map((source, photoIndex) => (
-                <Pressable key={`${shot.id}-zoom-${photoIndex}`} onPress={() => showPhoto(photoIndex)}>
-                  <Image
-                    source={source}
-                    style={[styles.thumbPhoto, { width: thumb, height: thumb }, photoIndex === at && styles.thumbOn]}
-                  />
-                </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        ) : null}
+        {peekLayer}
       </View>
     );
   }
@@ -1730,13 +1927,14 @@ function App() {
 
   const sectionBand = (section: HouseSection, index: number) => {
     const shots = shelf
-      .filter((item) => item.collectionId === section.collectionId)
-      .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")));
+      .filter((item) => inCatalog(item, section.collectionId))
+      .sort((a, b) => Number(!a.id.startsWith("u")) - Number(!b.id.startsWith("u")))
+      .sort(catalogOrder(section.collectionId));
     const bannerPhoto = section.photo
       ? ({ uri: section.photo.startsWith("http") ? section.photo : `${houseOrigin()}${section.photo}` } as ImageSourcePropType)
       : shots[0]?.source;
     if (!bannerPhoto && shots.length === 0) return null;
-    const layout = index % 3;
+    const layout = section.collectionId === TOP_ID ? 9 : index % 3;
     const quadCols = width >= 1024 ? 4 : width >= 700 ? 3 : 2;
     const quadPad = width >= 700 ? 24 : 16;
     const quadGap = width >= 700 ? 12 : 10;
@@ -1748,21 +1946,36 @@ function App() {
           <Text style={[styles.blockTitle, sectionLook(section)]}>{section.title}</Text>
           <View style={styles.titleRule} />
         </View>
-        {layout === 0 ? (
+        {layout === 9 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.dealRail, tablet && styles.dealRailTablet]}>
+            {shots.slice(0, 10).map((shot) => (
+              <ClothCard
+                key={shot.id}
+                item={shot}
+                tile={deal}
+                saved={Boolean(wish[shot.id])}
+                qty={tray[shot.id] ?? 0}
+                onLess={() => setQty(shot.id, (tray[shot.id] ?? 0) - 1)}
+                onOpen={() => openShot(shot)}
+                onPeek={() => openShots(shots, shot.id)}
+                onWish={() => toggleWish(shot.id)}
+                onAdd={cartFor(shot.id)}
+              />
+            ))}
+          </ScrollView>
+        ) : layout === 0 ? (
           <>
-            <Pressable style={[styles.banner, width >= 700 && styles.bannerTablet]} onPress={() => showSection(section)}>
-              <View style={[StyleSheet.absoluteFill, styles.photoWell]}>
-                {bannerPhoto ? <Image source={bannerPhoto} resizeMode="cover" style={styles.photoFit} /> : null}
-              </View>
-              <View style={styles.bannerScrim} />
-              <View style={styles.bannerGlow} />
-              <View style={styles.bannerCopy}>
-                <Text style={[styles.bannerTitle, sectionLook(section), styles.bannerTitleChip]}>{section.title}</Text>
-                <View style={styles.shopNowPill}>
+            <View style={[styles.banner, width >= 700 && styles.bannerTablet]}>
+              <Pressable style={{ flex: 1, backgroundColor: "#f4f1ec" }} onPress={() => showSection(section)}>
+                {bannerPhoto ? <Image source={bannerPhoto} resizeMode="contain" style={styles.photoFit} /> : null}
+              </Pressable>
+              <Pressable style={styles.bannerCopy} onPress={() => showSection(section)}>
+                <Text style={[styles.bannerTitle, sectionLook(section), { flex: 1, fontSize: 22, color: "#f0c869" }]} numberOfLines={1}>{section.title}</Text>
+                <View style={[styles.shopNowPill, { marginTop: 0 }]}>
                   <Text style={styles.shopNowText}>Shop now</Text>
                 </View>
-              </View>
-            </Pressable>
+              </Pressable>
+            </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.dealRail, tablet && styles.dealRailTablet]}>
               {shots.slice(0, 8).map((shot) => (
                 <ClothCard
@@ -1772,45 +1985,56 @@ function App() {
                   saved={Boolean(wish[shot.id])}
                   qty={tray[shot.id] ?? 0}
                   onLess={() => setQty(shot.id, (tray[shot.id] ?? 0) - 1)}
-                  onOpen={() => openShot(shot)}
+                  onOpen={() => showSection(section)}
+                  showPeek={false}
                   onWish={() => toggleWish(shot.id)}
-                  onAdd={() => add(shot.id)}
+                  onAdd={cartFor(shot.id)}
                 />
               ))}
             </ScrollView>
           </>
         ) : layout === 2 && shots.length >= 3 ? (
           <View style={[styles.mosaic, tablet && styles.mosaicTablet]}>
-            <Pressable style={styles.mosaicBig} onPress={() => openShot(shots[0])}>
-              <View style={[StyleSheet.absoluteFill, styles.photoWell]}>
-                <Image source={shots[0].source} resizeMode="contain" style={styles.photoFit} />
-              </View>
-              <Text style={styles.mosaicLabel}>{shots[0].collectionName}</Text>
-            </Pressable>
+            <View style={styles.mosaicBig}>
+              <Pressable style={StyleSheet.absoluteFill} onPress={() => showSection(section)}>
+                <View style={[StyleSheet.absoluteFill, styles.photoWell, { bottom: 36 }]}>
+                  <Image source={shots[0].source} resizeMode="contain" style={styles.photoFit} />
+                </View>
+              </Pressable>
+              <Pressable style={styles.mosaicHit} onPress={() => showSection(section)}>
+                <Text style={styles.mosaicLabel} numberOfLines={1}>{shots[0].collectionName}</Text>
+              </Pressable>
+            </View>
             <View style={styles.mosaicSide}>
               {shots.slice(1, 3).map((shot) => (
-                <Pressable key={shot.id} style={styles.mosaicSmall} onPress={() => openShot(shot)}>
-                  <View style={[StyleSheet.absoluteFill, styles.photoWell]}>
-                    <Image source={shot.source} resizeMode="contain" style={styles.photoFit} />
-                  </View>
-                  <Text style={styles.mosaicLabel}>{shot.name}</Text>
-                </Pressable>
+                <View key={shot.id} style={styles.mosaicSmall}>
+                  <Pressable style={StyleSheet.absoluteFill} onPress={() => showSection(section)}>
+                    <View style={[StyleSheet.absoluteFill, styles.photoWell, { bottom: 36 }]}>
+                      <Image source={shot.source} resizeMode="contain" style={styles.photoFit} />
+                    </View>
+                  </Pressable>
+                  <Pressable style={styles.mosaicHit} onPress={() => showSection(section)}>
+                    <Text style={styles.mosaicLabel} numberOfLines={1}>{shot.name}</Text>
+                  </Pressable>
+                </View>
               ))}
             </View>
           </View>
         ) : (
           <View style={[styles.quad, tablet && styles.quadTablet]}>
             {shots.slice(0, quadCols * 2).map((shot) => (
-              <Pressable key={shot.id} style={[styles.quadTile, { width: tileW, height: Math.round(tileW * 1.5) }]} onPress={() => openShot(shot)}>
-                <View style={[StyleSheet.absoluteFill, styles.photoWell, { bottom: 36 }]}>
-                  <Image source={shot.source} resizeMode="contain" style={styles.photoFit} />
-                </View>
-                <View style={styles.quadChip}>
+              <View key={shot.id} style={[styles.quadTile, { width: tileW, height: Math.round(tileW * 1.5) }]}>
+                <Pressable style={StyleSheet.absoluteFill} onPress={() => showSection(section)}>
+                  <View style={[StyleSheet.absoluteFill, styles.photoWell, { bottom: 36 }]}>
+                    <Image source={shot.source} resizeMode="contain" style={styles.photoFit} />
+                  </View>
+                </Pressable>
+                <Pressable style={styles.quadChip} onPress={() => showSection(section)}>
                   <Text style={styles.quadLabel} numberOfLines={1}>
                     {shot.name}
                   </Text>
-                </View>
-              </Pressable>
+                </Pressable>
+              </View>
             ))}
           </View>
         )}
@@ -1822,10 +2046,24 @@ function App() {
     );
   };
 
+  const filled = homeSections.filter((section) => shelf.some((item) => inCatalog(item, section.collectionId)));
+  const bands: HouseSection[] = filled.length > 0
+    ? homeSections
+    : albums.filter((album) => album.cover && !autoCatalog(album.id)).slice(0, 4).map((album) => ({ id: album.id, title: album.name, collectionId: album.id }));
+  const autoBand = (id: string, title: string, color: string): HouseSection[] =>
+    shelf.some((item) => inCatalog(item, id)) && !bands.some((section) => section.collectionId === id) ? [{ id, title, collectionId: id, color }] : [];
+  const topBand = autoBand(TOP_ID, "★ Most Sold", "#b5651d");
+  const homeBands: HouseSection[] = [
+    ...bands,
+    ...autoBand(PREMIUM_ID, "★ Premium", "#9a6b12"),
+    ...autoBand(LOW_ID, "Low Range", "#2f6b4f"),
+    ...autoBand(MEDIUM_ID, "Medium Range", "#6b3f7a"),
+  ];
+
   const trendSections = (() => {
-    const flagged = homeSections.filter((item) => item.trending);
+    const flagged = filled.filter((item) => item.trending);
     if (flagged.length > 0) return flagged;
-    const guess = homeSections.find((item) => /trend/i.test(item.title)) ?? homeSections[1] ?? homeSections[0];
+    const guess = filled.find((item) => /trend/i.test(item.title)) ?? filled[1] ?? filled[0] ?? bands[0];
     return guess ? [guess] : [];
   })();
 
@@ -1834,10 +2072,10 @@ function App() {
       <StatusBar style="light" />
       <FlatList
         key={inLibrary ? `library-${cols}` : cols === 2 ? "gallery" : `gallery-${cols}`}
-        data={gridData}
-        keyExtractor={(item) => item.id}
+        data={cells}
+        keyExtractor={(cell) => cell.key}
         numColumns={cols}
-        columnWrapperStyle={gridData.length > 1 ? (inLibrary ? styles.libraryRow : [styles.gridRow, tablet && styles.gridRowTablet]) : undefined}
+        columnWrapperStyle={cells.length > 1 ? (inLibrary ? styles.libraryRow : [styles.gridRow, tablet && styles.gridRowTablet]) : undefined}
         contentContainerStyle={[inLibrary ? styles.libraryGrid : styles.grid, keyboardUp && styles.gridKeypad]}
         keyboardShouldPersistTaps="handled"
         removeClippedSubviews
@@ -1848,7 +2086,7 @@ function App() {
         ListEmptyComponent={
           (onHome || bandsOpen) && !needle ? undefined : (
             <Text style={styles.emptyAlbum}>
-              {needle ? "No cloth matches that search." : "Nothing in this section yet. Upload a photo from the computer and it shows here."}
+              {needle ? "No cloth matches that search." : activeAuto ? `Nothing in ${activeAuto.name} yet. ${activeAuto.note}` : "Nothing in this section yet. Upload a photo from the computer and it shows here."}
             </Text>
           )
         }
@@ -1863,6 +2101,11 @@ function App() {
                 </View>
               </View>
               <View style={styles.navyIcons}>
+                {fieldDispatcher || fieldApprover ? (
+                  <Pressable onPress={() => setPage("dispatch")} hitSlop={8} style={styles.jewelIcon} accessibilityLabel="Orders">
+                    <Ionicons name="car-outline" size={20} color="#fff" />
+                  </Pressable>
+                ) : null}
                 <Pressable onPress={() => setPage("wishlist")} hitSlop={8} style={styles.jewelIcon}>
                   <Ionicons name={wishCount > 0 ? "heart" : "heart-outline"} size={20} color="#fff" />
                 </Pressable>
@@ -1912,7 +2155,11 @@ function App() {
                           setQuery("");
                         }}
                       >
-                        {album.cover ? (
+                        {AUTO_ICON[album.id] ? (
+                          <View style={[styles.album, styles.premiumAlbum, album.id !== PREMIUM_ID && { backgroundColor: album.ground, borderColor: album.ground }]}>
+                            <Ionicons name={AUTO_ICON[album.id]} size={28} color={album.id === PREMIUM_ID ? "#f0c869" : "#fff"} />
+                          </View>
+                        ) : album.cover ? (
                           <View style={[styles.album, { borderColor: ring }]}>
                             <Image source={album.cover.source} resizeMode="contain" style={styles.albumPhoto} />
                           </View>
@@ -1928,34 +2175,69 @@ function App() {
                 </ScrollView>
                 {catalogBusy
                   ? [0, 1].map((index) => <SkeletonBand key={index} tile={deal} />)
-                  : homeSections.map((section, index) => sectionBand(section, index))}
+                  : [...topBand.map((section) => sectionBand(section, 0)), ...homeBands.map((section, index) => sectionBand(section, index))]}
               </>
             ) : bandsOpen ? (
               bandFilter === "trending" ? (
                 <>
-                  {trendSections.map((section, index) => sectionBand(section, index))}
+                  {[...topBand, ...trendSections].map((section, index) => sectionBand(section, index))}
                 </>
               ) : (
               <>
                 <View style={styles.libraryHead}>
                   <Text style={styles.libraryKicker}>Collections</Text>
-                  <Text style={styles.libraryTitle}>{libraryMode ? `All photos · ${shelf.length}` : "Collections"}</Text>
+                  <Text style={styles.libraryTitle}>{libraryMode ? `All photos · ${librarySlides.length}` : "Collections"}</Text>
                   <View style={styles.modeToggle}>
-                    <Pressable style={[styles.modeBtn, !libraryMode && styles.modeBtnOn]} onPress={() => setLibraryMode(false)}>
-                      <Ionicons name="folder-outline" size={15} color={!libraryMode ? "#fff" : "#7a1f3f"} />
-                      <Text style={[styles.modeBtnText, !libraryMode && styles.modeBtnTextOn]}>Folders</Text>
-                    </Pressable>
                     <Pressable style={[styles.modeBtn, libraryMode && styles.modeBtnOn]} onPress={() => setLibraryMode(true)}>
                       <Ionicons name="images-outline" size={15} color={libraryMode ? "#fff" : "#7a1f3f"} />
                       <Text style={[styles.modeBtnText, libraryMode && styles.modeBtnTextOn]}>Library</Text>
                     </Pressable>
+                    <Pressable style={[styles.modeBtn, !libraryMode && styles.modeBtnOn]} onPress={() => setLibraryMode(false)}>
+                      <Ionicons name="folder-outline" size={15} color={!libraryMode ? "#fff" : "#7a1f3f"} />
+                      <Text style={[styles.modeBtnText, !libraryMode && styles.modeBtnTextOn]}>Folders</Text>
+                    </Pressable>
                   </View>
-                  {libraryMode ? <Text style={styles.libraryHint}>Pinch to make the photos bigger or smaller</Text> : null}
+                  {libraryMode ? <Text style={styles.libraryHint}>Pinch to resize the grid. Tap a photo to zoom into it.</Text> : null}
                 </View>
                 {libraryMode
                   ? null
                   : albums.map((album, at) => {
-                      const countIn = shelf.filter((item) => item.collectionId === album.id).length;
+                      const countIn = shelf.filter((item) => inCatalog(item, album.id)).length;
+                      const auto = autoCatalog(album.id);
+                      if (auto && album.id !== PREMIUM_ID) {
+                        return (
+                          <Pressable key={album.id} style={[styles.bandCard, { borderLeftWidth: 5, borderLeftColor: auto.ground, backgroundColor: "#fffaf0" }]} onPress={() => showSection({ id: auto.id, title: auto.name, collectionId: auto.id }, "collection")}>
+                            <View style={[styles.bandCover, { backgroundColor: auto.ground, alignItems: "center", justifyContent: "center" }]}>
+                              <Ionicons name={AUTO_ICON[auto.id]} size={30} color="#fff" />
+                            </View>
+                            <View style={styles.bandInfo}>
+                              <Text style={[styles.bandKicker, { color: auto.ground }]}>{auto.short}</Text>
+                              <Text style={styles.bandTitle}>{auto.name}</Text>
+                              <Text style={styles.bandCount}>{countIn} {countIn === 1 ? "piece" : "pieces"}</Text>
+                            </View>
+                            <Ionicons name="chevron-forward" size={18} color={auto.ground} />
+                          </Pressable>
+                        );
+                      }
+                      if (album.id === PREMIUM_ID) {
+                        return (
+                          <Pressable
+                            key={album.id}
+                            style={[styles.bandCard, styles.premiumCard]}
+                            onPress={() => showSection({ id: PREMIUM_ID, title: "Premium", collectionId: PREMIUM_ID }, "collection")}
+                          >
+                            <View style={[styles.bandCover, { backgroundColor: "#3a1020", alignItems: "center", justifyContent: "center" }]}>
+                              {album.cover ? <Image source={album.cover.source} resizeMode="contain" style={StyleSheet.absoluteFill} /> : <Ionicons name="diamond" size={30} color="#f0c869" />}
+                            </View>
+                            <View style={styles.bandInfo}>
+                              <Text style={styles.bandKicker}>₹2,000 and above</Text>
+                              <Text style={[styles.bandTitle, { color: "#f0c869" }]}>Premium</Text>
+                              <Text style={[styles.bandCount, { color: "rgba(255,255,255,0.75)" }]}>{countIn} {countIn === 1 ? "piece" : "pieces"}</Text>
+                            </View>
+                            <Ionicons name="chevron-forward" size={18} color="#f0c869" />
+                          </Pressable>
+                        );
+                      }
                       const accent = ["#7a1f3f", "#b98d2f", "#2f6b4f", "#2f4f78", "#8a4b6b"][at % 5];
                       return (
                         <Pressable
@@ -1974,7 +2256,7 @@ function App() {
                             {album.cover ? (
                               <Image
                                 source={album.cover.source}
-                                resizeMode={album.cover.id.startsWith("u") ? "contain" : "cover"}
+                                resizeMode="contain"
                                 style={StyleSheet.absoluteFill}
                               />
                             ) : (
@@ -1996,13 +2278,14 @@ function App() {
               </>
               )
             ) : (
+              <View>
               <View style={[styles.titleRow, tablet && styles.titleRowTablet]}>
                 <Pressable
                   onPress={() => {
                     if (albumFrom === "collection") {
                       setBandsOpen(true);
                       setBandFilter("all");
-                      setLibraryMode(false);
+                      setLibraryMode(true);
                     } else {
                       setOnHome(true);
                       setBandsOpen(false);
@@ -2016,14 +2299,25 @@ function App() {
                 <Text style={[styles.blockTitle, { flexShrink: 1 }]} numberOfLines={1}>{activeAlbum?.name ?? "Cloth"}</Text>
                 <View style={styles.titleRule} />
               </View>
+              {activeAuto && gridData.length > 0 ? <Text style={[styles.libraryHint, { textAlign: "center", marginBottom: 10, paddingHorizontal: 16 }]}>{activeAuto.note}</Text> : null}
+              </View>
             )}
           </View>
         }
-        renderItem={({ item }) =>
+        renderItem={({ item: { item, slide } }) =>
           catalogBusy ? (
-            inLibrary ? <View style={{ width: tile, height: tile, backgroundColor: "#efe4da" }} /> : <SkeletonCard tile={tile} />
+            inLibrary ? <View style={{ width: tile, height: Math.round(tile * 1.4), backgroundColor: "#efe4da" }} /> : <SkeletonCard tile={tile} />
           ) : inLibrary ? (
-            <LibraryTile item={item} tile={tile} onOpen={() => openShot(item)} />
+            <LibraryTile
+              item={item}
+              slide={slide}
+              tile={tile}
+              saved={Boolean(wish[item.id])}
+              qty={tray[item.id] ?? 0}
+              onOpen={() => openShots(gridData, slide?.key ?? item.id)}
+              onWish={() => toggleWish(item.id)}
+              onAdd={cartFor(item.id)}
+            />
           ) : (
             <ClothCard
               item={item}
@@ -2032,8 +2326,9 @@ function App() {
               qty={tray[item.id] ?? 0}
               onLess={() => setQty(item.id, (tray[item.id] ?? 0) - 1)}
               onOpen={() => openShot(item)}
+              onPeek={() => openShots(gridData, item.id)}
               onWish={() => toggleWish(item.id)}
-              onAdd={() => add(item.id)}
+              onAdd={cartFor(item.id)}
             />
           )
         }
@@ -2095,6 +2390,7 @@ function App() {
         </Pressable>
       </View>
       )}
+      {peekLayer}
     </View>
   );
 }
@@ -2115,7 +2411,7 @@ function sameDay(at: string) {
   return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
 }
 
-function ClothActions({ sources, name, price, mrp, canShare = true, canDownload = true }: { sources: ImageSourcePropType[]; name: string; price?: number; mrp?: number; canShare?: boolean; canDownload?: boolean }) {
+function ClothActions({ sources, name, price, mrp, canShare = true, canDownload = true, hasVideo }: { hasVideo?: boolean; sources: ImageSourcePropType[]; name: string; price?: number; mrp?: number; canShare?: boolean; canDownload?: boolean }) {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -2149,7 +2445,7 @@ function ClothActions({ sources, name, price, mrp, canShare = true, canDownload 
     setNote(null);
     try {
       await saveClothPhotos(sources, name);
-      setNote(sources.length === 1 ? "Saved on this phone." : `Saved ${sources.length} photos on this phone.`);
+      setNote(sources.length === 1 ? "Saved on this phone." : `Saved ${sources.length} ${hasVideo ? "files" : "photos"} on this phone.`);
     } catch (error) {
       setNote(error instanceof Error ? error.message : "Could not save these photos.");
     } finally {
@@ -2170,7 +2466,7 @@ function ClothActions({ sources, name, price, mrp, canShare = true, canDownload 
                 <Ionicons name="logo-whatsapp" size={22} color="#fff" />
               </View>
               <Text style={styles.actionLabel}>WhatsApp</Text>
-              <Text style={styles.actionHint}>{sources.length === 1 ? "This photo" : `All ${sources.length} photos`}</Text>
+              <Text style={styles.actionHint}>{sources.length === 1 ? "This photo" : `All ${sources.length} ${hasVideo ? "files" : "photos"}`}</Text>
             </Pressable>
             {canDownload ? <View style={styles.actionSplit} /> : null}
           </>
@@ -2181,7 +2477,7 @@ function ClothActions({ sources, name, price, mrp, canShare = true, canDownload 
               <Ionicons name="download-outline" size={22} color="#7a1f3f" />
             </View>
             <Text style={styles.actionLabel}>Download</Text>
-            <Text style={styles.actionHint}>{sources.length === 1 ? "1 photo" : `${sources.length} photos`}</Text>
+            <Text style={styles.actionHint}>{sources.length === 1 ? "1 photo" : `${sources.length} ${hasVideo ? "files" : "photos"}`}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -2197,8 +2493,8 @@ function HoldSignal({ held, onHold, compact }: { held: boolean; onHold: (held: b
         <Pressable style={[styles.signalMiniBtn, !held && styles.signalGreen]} onPress={() => onHold(false)}>
           <Text style={[styles.signalMiniText, !held && { color: "#fff" }]}>Sell</Text>
         </Pressable>
-        <Pressable style={[styles.signalMiniBtn, held && styles.signalRed]} onPress={() => onHold(true)}>
-          <Text style={[styles.signalMiniText, held && { color: "#fff" }]}>Hold</Text>
+        <Pressable style={[styles.signalMiniBtn, styles.signalRed]} onPress={() => onHold(true)}>
+          <Text style={[styles.signalMiniText, { color: "#fff" }]}>✕ Hold</Text>
         </Pressable>
       </View>
     );
@@ -2216,13 +2512,124 @@ function HoldSignal({ held, onHold, compact }: { held: boolean; onHold: (held: b
         </Pressable>
         <View style={styles.actionSplit} />
         <Pressable style={styles.actionItem} onPress={() => onHold(true)}>
-          <View style={[styles.actionIcon, held ? styles.signalRed : styles.signalIdle]}>
-            <Ionicons name="pause" size={18} color={held ? "#fff" : "#8d736c"} />
+          <View style={[styles.actionIcon, styles.signalRed]}>
+            <Ionicons name="close" size={18} color="#fff" />
           </View>
           <Text style={[styles.actionLabel, held && styles.actionLabelHold]}>Hold</Text>
           <Text style={styles.actionHint}>Hidden from sales and customers</Text>
         </Pressable>
       </View>
+    </View>
+  );
+}
+
+function deskPhoto(library: Shot[], line: { id: string; photo?: string }): ImageSourcePropType | null {
+  const found = library.find((item) => item.id === line.id);
+  if (found) return found.source;
+  return line.photo ? remotePhoto(line.photo) : null;
+}
+
+function deskSlides(library: Shot[], order: DeskOrder) {
+  return orderSlides(order.lines ?? [], (line) => deskPhoto(library, line), (line) => line.price, (id) => library.find((item) => item.id === id)?.photos.slice(1) ?? []);
+}
+
+function orderDays(at: string) {
+  return (Date.now() - new Date(at).getTime()) / 86_400_000;
+}
+
+function pendingOrder(status?: string) {
+  return status === "review" || status === "placed" || status === "packed" || !status;
+}
+
+function OrderBook({
+  orders,
+  library,
+  onPeek,
+  onMove,
+  onDecide,
+}: {
+  orders: DeskOrder[];
+  library: Shot[];
+  onPeek: (peek: Peek | null) => void;
+  onMove?: (id: string, status: string) => Promise<string | null>;
+  onDecide?: (id: string, status: "placed" | "rejected") => Promise<string | null>;
+}) {
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("pending");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [limit, setLimit] = useState(15);
+  const needle = query.trim().toLowerCase();
+  const shown = orders
+    .filter((order) => {
+      const days = orderDays(order.at);
+      if (status === "pending" && !pendingOrder(order.status)) return false;
+      if (status === "week" && days > 7) return false;
+      if (status === "fortnight" && days > 15) return false;
+      if (status === "other" && days <= 15) return false;
+      if (!needle) return true;
+      const lines = (order.lines ?? []).map((line) => line.name).join(" ");
+      return `${order.buyer} ${order.salesName} ${order.shop ?? ""} ${order.place} ${order.pin} ${order.code ?? ""} ${lines}`.toLowerCase().includes(needle);
+    })
+    .sort((a, b) => Number(pendingOrder(b.status)) - Number(pendingOrder(a.status)) || +new Date(b.at) - +new Date(a.at));
+  return (
+    <View style={{ gap: 10 }}>
+      <TextInput value={query} onChangeText={setQuery} placeholder="Shop, place, or sales person" placeholderTextColor="#b09a92" style={styles.deskSearch} />
+      <StatusFilter value={status} onChange={setStatus} orders={orders} />
+      {shown.length === 0 ? <Text style={styles.orderLede}>Nothing in this view. Orders from a sales phone show up here.</Text> : null}
+      {shown.slice(0, limit).map((order) => {
+        const open = openId === order.id;
+        return (
+          <View key={order.id} style={styles.deskOrder}>
+            <Pressable onPress={() => setOpenId(open ? null : order.id)} style={{ gap: 4 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <Text style={styles.lineName}>{order.code ? order.code : order.buyer}</Text>
+                <StatusChip status={order.status} />
+              </View>
+              <Text style={styles.muted}>{order.buyer}{order.shop ? ` · ${order.shop}` : ""}</Text>
+              <Text style={styles.muted}>
+                {order.salesName}
+                {order.place ? ` · ${order.place}` : ""}
+                {order.pin ? ` · Pin ${order.pin}` : ""}
+              </Text>
+              <Text style={styles.muted}>{writtenAt(new Date(order.at).getTime())}</Text>
+            </Pressable>
+            <OrderCarousel slides={deskSlides(library, order)} height={220} onOpen={onPeek} />
+            <Pressable onPress={() => setOpenId(open ? null : order.id)} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={styles.salePrice}>{inr(order.total)}</Text>
+              <Text style={styles.muted}>{open ? "Hide" : "Details"}</Text>
+            </Pressable>
+            {open ? (
+              <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: "#f0e6d6", paddingTop: 8 }}>
+                {(order.lines ?? []).map((line, index) => (
+                  <Text key={index} style={[styles.muted, (line.short ?? 0) > 0 && { color: "#9e2b45", fontWeight: "700" }]}>
+                    {line.name} · asked {line.qty} · {line.have ?? "?"} in the house
+                    {(line.short ?? 0) > 0 ? ` · ${line.short} short` : ""} · {inr(line.price)}
+                  </Text>
+                ))}
+                {order.address ? <Text style={styles.muted}>Address: {order.address}</Text> : null}
+                {order.note ? <Text style={styles.muted}>Note: {order.note}</Text> : null}
+                <Text style={styles.muted}>Code {order.code ?? order.id}</Text>
+              </View>
+            ) : null}
+            {order.status === "review" && onDecide ? (
+              <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+                <Pressable style={[styles.maroon, { flex: 1 }]} onPress={() => void onDecide(order.id, "placed")}>
+                  <Text style={styles.maroonText}>Send this order</Text>
+                </Pressable>
+                <Pressable style={[styles.deskChip, { flex: 1, alignItems: "center" }]} onPress={() => void onDecide(order.id, "rejected")}>
+                  <Text style={styles.deskChipText}>Do not send</Text>
+                </Pressable>
+              </View>
+            ) : null}
+            <DispatchBar status={order.status} activity={order.activity} onMove={onMove && order.status !== "review" && order.status !== "rejected" ? (next) => onMove(order.id, next) : undefined} />
+          </View>
+        );
+      })}
+      {shown.length > limit ? (
+        <Pressable style={styles.deskChip} onPress={() => setLimit(limit + 15)}>
+          <Text style={styles.deskChipText}>Show more ({shown.length - limit})</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -2239,6 +2646,7 @@ function DeskHouse({
   orders,
   reached,
   onHold,
+  onMove,
 }: {
   role: Rep["role"];
   name: string;
@@ -2251,12 +2659,15 @@ function DeskHouse({
   orders: DeskOrder[];
   reached: boolean | null;
   onHold: (id: string, held: boolean) => void;
+  onMove: (id: string, status: string) => Promise<string | null>;
 }) {
   const { width } = useWindowDimensions();
   const keyboardUp = useKeyboardUp();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<DeskTab>("floor");
   const me = { role, perms };
+  const canHold = canRep(me, "hold");
+  const catalogs = [...autoCategories, ...categories];
   const deskTabs = DESK_TABS.filter((item) => {
     if (item.id === "orders") return canRep(me, "orders");
     if (item.id === "collections" || item.id === "showroom") return canRep(me, "catalog");
@@ -2267,13 +2678,13 @@ function DeskHouse({
   const [personId, setPersonId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [showId, setShowId] = useState<string | null>(null);
+  const [showLibrary, setShowLibrary] = useState(true);
   const [secRows, setSecRows] = useState<HouseSection[] | null>(null);
   const [secNote, setSecNote] = useState<string | null>(null);
   const [secSaving, setSecSaving] = useState(false);
   const [pings, setPings] = useState<DeskOrder[]>([]);
   const [banner, setBanner] = useState<DeskOrder | null>(null);
-  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
-  const [peek, setPeek] = useState<{ source: ImageSourcePropType; name: string } | null>(null);
+  const [peek, setPeek] = useState<Peek | null>(null);
   const seenOrders = useRef<Set<string> | null>(null);
   const pingSound = useAudioPlayer(orderBeep);
   const deskCols = width >= 1024 ? 4 : width >= 700 ? 3 : 2;
@@ -2328,6 +2739,10 @@ function DeskHouse({
 
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (peek) {
+        setPeek(null);
+        return true;
+      }
       if (pieceId) {
         setPieceId(null);
         return true;
@@ -2340,14 +2755,6 @@ function DeskHouse({
         setPersonId(null);
         return true;
       }
-      if (peek) {
-        setPeek(null);
-        return true;
-      }
-      if (openOrderId) {
-        setOpenOrderId(null);
-        return true;
-      }
       if (tab !== "floor") {
         setTab("floor");
         return true;
@@ -2355,7 +2762,7 @@ function DeskHouse({
       return false;
     });
     return () => sub.remove();
-  }, [collectionId, openOrderId, peek, personId, pieceId, tab]);
+  }, [collectionId, peek, personId, pieceId, tab]);
 
   useEffect(() => {
     if (tab !== "profile" || secRows !== null) return;
@@ -2406,7 +2813,6 @@ function DeskHouse({
     setCollectionId(null);
     setPieceId(null);
     setPersonId(null);
-    setOpenOrderId(null);
     setQuery("");
     if (next === "profile") setSecRows(null);
   }
@@ -2420,7 +2826,7 @@ function DeskHouse({
   }
 
   const piece = library.find((item) => item.id === pieceId) ?? null;
-  const collection = categories.find((item) => item.id === collectionId) ?? null;
+  const collection = catalogs.find((item) => item.id === collectionId) ?? null;
   const member = sales.find((item) => item.id === personId) ?? deskLogins.find((item) => item.id === personId) ?? null;
   const title = piece?.name ?? collection?.name ?? member?.name ?? DESK_TABS.find((item) => item.id === tab)?.label ?? "Floor";
   const drilled = Boolean(piece || collection || member);
@@ -2429,23 +2835,9 @@ function DeskHouse({
   const todayBooked = today.reduce((sum, order) => sum + order.total, 0);
   const needle = query.trim().toLowerCase();
 
-  function linePhoto(line: { id: string; photo?: string }): ImageSourcePropType | null {
-    const found = library.find((item) => item.id === line.id);
-    if (found) return found.source;
-    if (line.photo) {
-      return { uri: line.photo.startsWith("http") ? line.photo : `${houseOrigin()}${line.photo}` };
-    }
-    return null;
-  }
+  const linePhoto = (line: { id: string; photo?: string }) => deskPhoto(library, line);
 
   function orderCard(order: DeskOrder) {
-    const coverLine = (order.lines ?? []).find((line) => line.photo || library.some((item) => item.id === line.id));
-    const cover = coverLine
-      ? (library.find((item) => item.id === coverLine.id)?.source ??
-        (coverLine.photo
-          ? ({ uri: coverLine.photo.startsWith("http") ? coverLine.photo : `${houseOrigin()}${coverLine.photo}` } as ImageSourcePropType)
-          : null))
-      : null;
     return (
       <Pressable key={order.id} style={styles.deskOrder} onPress={() => go("orders")}>
         <View style={{ flexDirection: "row", gap: 10, alignItems: "center" }}>
@@ -2471,31 +2863,43 @@ function DeskHouse({
                   key={`${order.id}-${index}`}
                   photo={photo}
                   name={`${line.name} × ${line.qty}`}
-                  onOpen={() => photo && setPeek({ source: photo, name: line.name })}
+                  onOpen={() => setPeek(peekOf(deskSlides(library, order), String(index)))}
                 />
               );
             })}
           </View>
         ) : null}
-        <Text style={styles.salePrice}>{inr(order.total)}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <Text style={styles.salePrice}>{inr(order.total)}</Text>
+          <StatusChip status={order.status} />
+        </View>
       </Pressable>
     );
   }
 
-  function clothGrid(items: Shot[]) {
+  function clothGrid(items: Shot[], every = false) {
+    const slides = shotSlides(items);
+    const cards = every
+      ? items.flatMap((item) => shotSlides([item]).map((slide) => ({ item, slide })))
+      : items.map((item) => ({ item, slide: shotSlides([item])[0] }));
     return (
       <View style={styles.deskGrid}>
-        {items.map((item) => (
-          <View key={item.id} style={{ width: cardWidth }}>
+        {cards.map(({ item, slide }) => {
+          const media = item.photos.length + item.videos.length;
+          const tags = [
+            item.held ? "On hold" : "",
+            item.rank ? `★ #${item.rank}` : highlightOf(item),
+            item.sold ? `${item.sold} sold` : "",
+            every ? slide.part ?? "" : media > 1 ? `${item.photos.length} photo${item.photos.length === 1 ? "" : "s"}${item.videos.length ? ` + ${item.videos.length} video` : ""}` : "",
+          ].filter(Boolean);
+          return (
+          <View key={slide.key} style={{ width: cardWidth }}>
+            <Pressable onPress={() => setPeek(peekOf(slides, slide.key))}>
+              <Image source={slide.source} style={[styles.deskCover, { height: Math.round(cardWidth * 1.45) }]} resizeMode="contain" resizeMethod="resize" resizeMultiplier={2} />
+              {slide.video ? <PlayMark /> : null}
+            </Pressable>
             <Pressable onPress={() => setPieceId(item.id)}>
-              <View>
-                <Image source={item.source} style={[styles.deskCover, { height: cardWidth }]} resizeMode="cover" />
-                {item.held ? (
-                  <View style={styles.holdBadge}>
-                    <Text style={styles.holdBadgeText}>On hold</Text>
-                  </View>
-                ) : null}
-              </View>
+              {tags.length ? <Text style={[styles.cardTag, item.held && { color: "#9e2b45" }]} numberOfLines={2}>{tags.join(" · ")}</Text> : null}
               <Text style={styles.galleryCat} numberOfLines={1}>
                 {item.collectionName}
               </Text>
@@ -2505,7 +2909,8 @@ function DeskHouse({
               <Text style={styles.salePrice}>{inr(item.price)}</Text>
             </Pressable>
           </View>
-        ))}
+          );
+        })}
       </View>
     );
   }
@@ -2515,14 +2920,17 @@ function DeskHouse({
     body = (
       <View style={{ gap: 10 }}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-          {(piece.photos.length ? piece.photos : [piece.source]).map((photo, index) => (
-            <Image key={`${piece.id}-${index}`} source={photo} style={styles.deskHero} resizeMode="cover" />
+          {shotSlides([piece]).map((slide, index, own) => (
+            <Pressable key={slide.key} onPress={() => setPeek({ slides: own, at: index })}>
+              <Image source={slide.source} style={styles.deskHero} resizeMode="contain" />
+              {slide.video ? <PlayMark /> : null}
+            </Pressable>
           ))}
         </ScrollView>
         <Text style={styles.profileName}>{piece.name}</Text>
         <Text style={styles.salePrice}>{inr(piece.price)}</Text>
         <Text style={styles.muted}>
-          {piece.collectionName} · {piece.fabric} · {piece.stock} in the house
+          {piece.collectionName} · {piece.fabric} · {piece.stock} in the house · {piece.sold} sold · {autoCatalog(rangeOf(piece))?.name}{piece.rank ? ` · #${piece.rank} bestseller` : ""}
         </Text>
         {piece.held ? (
           <View style={styles.holdFlag}>
@@ -2534,9 +2942,10 @@ function DeskHouse({
             ? "On hold. Admin can still see it. Sales and customers will not."
             : "On sale. Sales and customers can see this cloth."}
         </Text>
-        {role === "super" ? <HoldSignal held={piece.held} onHold={(held) => onHold(piece.id, held)} /> : null}
+        {canHold ? <HoldSignal held={piece.held} onHold={(held) => onHold(piece.id, held)} /> : null}
         <ClothActions
-          sources={piece.photos.length ? piece.photos : [piece.source]}
+          sources={shareable(piece)}
+          hasVideo={piece.videos.length > 0}
           name={piece.name}
           price={piece.price}
           mrp={piece.mrp}
@@ -2618,14 +3027,24 @@ function DeskHouse({
     );
   } else if (tab === "showroom") {
     const shown = library.filter((item) => {
-      if (showId && item.collectionId !== showId) return false;
+      if (!showLibrary && showId && !inCatalog(item, showId)) return false;
       if (!needle) return true;
       return `${item.name} ${item.fabric} ${item.collectionName}`.toLowerCase().includes(needle);
-    });
+    }).sort(catalogOrder(showLibrary ? null : showId));
     body = (
       <View style={{ gap: 12 }}>
+        <View style={styles.modeToggle}>
+          <Pressable style={[styles.modeBtn, showLibrary && styles.modeBtnOn]} onPress={() => setShowLibrary(true)}>
+            <Ionicons name="images-outline" size={15} color={showLibrary ? "#fff" : "#7a1f3f"} />
+            <Text style={[styles.modeBtnText, showLibrary && styles.modeBtnTextOn]}>Library</Text>
+          </Pressable>
+          <Pressable style={[styles.modeBtn, !showLibrary && styles.modeBtnOn]} onPress={() => setShowLibrary(false)}>
+            <Ionicons name="folder-outline" size={15} color={!showLibrary ? "#fff" : "#7a1f3f"} />
+            <Text style={[styles.modeBtnText, !showLibrary && styles.modeBtnTextOn]}>Folders</Text>
+          </Pressable>
+        </View>
         <Text style={styles.orderLede}>
-          {role === "super"
+          {canHold
             ? "Open a piece to Sell or Hold it. Held cloth stays hidden from sales and customers."
             : "Held cloth stays here with an On hold label. Sales and customers do not see it."}
         </Text>
@@ -2636,32 +3055,50 @@ function DeskHouse({
           placeholderTextColor="#b09a92"
           style={styles.deskSearch}
         />
+        {showLibrary ? null : (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
           <Pressable onPress={() => setShowId(null)} style={[styles.deskChip, !showId && styles.deskChipOn]}>
             <Text style={[styles.deskChipText, !showId && styles.deskChipTextOn]}>All</Text>
           </Pressable>
-          {categories.map((item) => (
+          {catalogs.map((item) => (
             <Pressable key={item.id} onPress={() => setShowId(item.id)} style={[styles.deskChip, showId === item.id && styles.deskChipOn]}>
               <Text style={[styles.deskChipText, { maxWidth: 200 }, showId === item.id && styles.deskChipTextOn]} numberOfLines={1}>{item.name}</Text>
             </Pressable>
           ))}
         </ScrollView>
-        {shown.length === 0 ? <Text style={styles.orderLede}>Nothing in this view.</Text> : clothGrid(shown)}
+        )}
+        {shown.length === 0 ? <Text style={styles.orderLede}>{autoCatalog(showId) && !needle ? autoCatalog(showId)?.note : "Nothing in this view."}</Text> : clothGrid(shown)}
       </View>
     );
   } else if (tab === "collections") {
-    const shown = collectionId ? library.filter((item) => item.collectionId === collectionId) : library;
+    const shown = collectionId ? inCatalogList(library, collectionId) : library;
     body = (
       <View style={{ gap: 14 }}>
         <Text style={styles.orderLede}>Photo library of every saree. Open a picture to see the piece.</Text>
+        {canRep(me, "upload") ? (
+          <CatalogDesk
+            categories={categories.filter((item) => item.kind === "saree").map((item) => ({ id: item.id, name: item.name }))}
+            library={library.map((item) => ({
+              id: item.id,
+              collectionId: item.collectionId,
+              name: item.name,
+              fabric: item.fabric,
+              price: item.price,
+              mrp: item.mrp,
+              stock: item.stock,
+              photos: item.photos.map((photo) => sourceUri(photo)).filter((photo): photo is string => Boolean(photo)),
+              videos: item.videos,
+            }))}
+          />
+        ) : null}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 4 }}>
           <Pressable style={[styles.galleryChip, !collectionId && styles.galleryChipOn]} onPress={() => setCollectionId(null)}>
             <Text style={[styles.galleryChipText, !collectionId && styles.galleryChipTextOn]}>All · {library.length}</Text>
           </Pressable>
-          {categories
+          {catalogs
             .filter((item) => item.kind === "saree")
             .map((item) => {
-              const mine = library.filter((shot) => shot.collectionId === item.id);
+              const mine = library.filter((shot) => inCatalog(shot, item.id));
               const on = collectionId === item.id;
               return (
                 <Pressable key={item.id} style={[styles.galleryChip, on && styles.galleryChipOn]} onPress={() => setCollectionId(item.id)}>
@@ -2672,82 +3109,13 @@ function DeskHouse({
               );
             })}
         </ScrollView>
-        {shown.length === 0 ? <Text style={styles.orderLede}>No cloth in this catalogue yet.</Text> : clothGrid(shown)}
+        {shown.length === 0 ? <Text style={styles.orderLede}>{autoCatalog(collectionId)?.note ?? "No cloth in this catalogue yet."}</Text> : clothGrid(shown, true)}
       </View>
     );
   } else if (tab === "orders" && !canRep(me, "orders")) {
     body = <Text style={styles.orderLede}>Orders are off for this login. Ask the super admin for the orders permission.</Text>;
   } else if (tab === "orders") {
-    const shown = orders.filter((order) => {
-      if (!needle) return true;
-      const lines = (order.lines ?? []).map((line) => line.name).join(" ");
-      return `${order.buyer} ${order.salesName} ${order.shop ?? ""} ${order.place} ${order.pin} ${order.code ?? ""} ${lines}`
-        .toLowerCase()
-        .includes(needle);
-    });
-    body = (
-      <View style={{ gap: 10 }}>
-        <TextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Shop, place, or sales person"
-          placeholderTextColor="#b09a92"
-          style={styles.deskSearch}
-        />
-        {shown.length === 0 ? (
-          <Text style={styles.orderLede}>Nothing in this view. Orders from a sales phone show up here.</Text>
-        ) : (
-          shown.map((order) => {
-            const open = openOrderId === order.id;
-            return (
-              <Pressable key={order.id} style={styles.deskOrder} onPress={() => setOpenOrderId(open ? null : order.id)}>
-                <View style={{ flex: 1 }}>
-                    <Text style={styles.lineName}>{order.code ? order.code : order.buyer}</Text>
-                    <Text style={styles.muted}>{order.buyer}{order.shop ? ` · ${order.shop}` : ""}</Text>
-                    <Text style={styles.muted}>
-                      {order.salesName}
-                      {order.place ? ` · ${order.place}` : ""}
-                      {order.pin ? ` · Pin ${order.pin}` : ""}
-                    </Text>
-                    <Text style={styles.muted}>{writtenAt(new Date(order.at).getTime())}</Text>
-                </View>
-                {(order.lines ?? []).length > 0 ? (
-                  <View style={styles.orderShotRow}>
-                    {(order.lines ?? []).map((line, index) => {
-                      const photo = linePhoto(line);
-                      return (
-                        <OrderThumb
-                          key={`${order.id}-${index}`}
-                          photo={photo}
-                          name={`${line.name} × ${line.qty}`}
-                          onOpen={() => photo && setPeek({ source: photo, name: line.name })}
-                        />
-                      );
-                    })}
-                  </View>
-                ) : null}
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                  <Text style={styles.salePrice}>{inr(order.total)}</Text>
-                  <Text style={styles.muted}>{open ? "Hide" : "Details"}</Text>
-                </View>
-                {open ? (
-                  <View style={{ gap: 6, borderTopWidth: 1, borderTopColor: "#f0e6d6", paddingTop: 8 }}>
-                    {(order.lines ?? []).map((line, index) => (
-                        <Text key={index} style={styles.muted}>
-                          {line.name} · {line.qty} × {inr(line.price)} = {inr(line.qty * line.price)}
-                        </Text>
-                    ))}
-                    {order.address ? <Text style={styles.muted}>Address: {order.address}</Text> : null}
-                    {order.note ? <Text style={styles.muted}>Note: {order.note}</Text> : null}
-                    <Text style={styles.muted}>Code {order.code ?? order.id}</Text>
-                  </View>
-                ) : null}
-              </Pressable>
-            );
-          })
-        )}
-      </View>
-    );
+    body = <OrderBook orders={orders} library={library} onPeek={setPeek} onMove={canRep(me, "dispatch") ? onMove : undefined} onDecide={canRep(me, "approve") ? onMove : undefined} />;
   } else if (tab === "places" && !canRep(me, "places")) {
     body = <Text style={styles.orderLede}>Places are off for this login. Ask the super admin for the places permission.</Text>;
   } else if (tab === "places") {
@@ -2795,29 +3163,6 @@ function DeskHouse({
           <Text style={styles.profileName}>{name}</Text>
           <Text style={styles.muted}>{phone ? `${phone} · ` : ""}{role === "super" ? "All territories" : "Catalog desk"}</Text>
         </View>
-        <View style={styles.signCard}>
-          <Text style={styles.signLabel}>Your permissions</Text>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
-            {PERMISSIONS.map((item) => {
-              const on = canRep(me, item.id);
-              return (
-                <View
-                  key={item.id}
-                  style={{
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                    borderRadius: 999,
-                    backgroundColor: on ? "#7a1f3f" : "#efe7e2",
-                  }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: "700", color: on ? "#fff" : "#9a8f88" }}>
-                    {on ? "✓ " : ""}{permLabel(item.id)}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        </View>
         {!canRep(me, "sections") ? (
           <Text style={styles.orderLede}>Home bands are off for this login. Ask the super admin for the sections permission.</Text>
         ) : null}
@@ -2844,7 +3189,7 @@ function DeskHouse({
                 />
                 <Text style={[styles.signLabel, { marginTop: 10 }]}>Cloth from</Text>
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
-                  {categories.map((item) => {
+                  {catalogs.map((item) => {
                     const on = row.collectionId === item.id;
                     return (
                       <Pressable
@@ -3012,8 +3357,7 @@ function DeskHouse({
                   const found = library.find((item) => item.id === line.id);
                   if (found) return { source: found.source, name: line.name, qty: line.qty };
                   if (line.photo) {
-                    const uri = line.photo.startsWith("http") ? line.photo : `${houseOrigin()}${line.photo}`;
-                    return { source: { uri } as ImageSourcePropType, name: line.name, qty: line.qty };
+                    return { source: remotePhoto(line.photo) as ImageSourcePropType | null, name: line.name, qty: line.qty };
                   }
                   return { source: null, name: line.name, qty: line.qty };
                 });
@@ -3038,7 +3382,7 @@ function DeskHouse({
                         key={index}
                         photo={shot.source}
                         name={`${shot.name} × ${shot.qty}`}
-                        onOpen={() => shot.source && setPeek({ source: shot.source, name: shot.name })}
+                        onOpen={() => setPeek(peekOf(deskSlides(library, ping), String(index)))}
                       />
                     ))}
                   </View>
@@ -3081,7 +3425,35 @@ function DeskHouse({
           </Pressable>
         </Pressable>
       ) : null}
-      {peek ? <PhotoPeek source={peek.source} name={peek.name} onClose={() => setPeek(null)} /> : null}
+      {peek ? (
+        <PhotoSlider
+          peek={peek}
+          noteFor={(slide) => (slide.id && library.find((item) => item.id === slide.id)?.held ? "On hold" : undefined)}
+          onClose={() => setPeek(null)}
+          actions={(slide) => {
+            const shot = slide.id ? library.find((item) => item.id === slide.id) : undefined;
+            if (!shot) return null;
+            return (
+              <>
+                {canHold ? (
+                  <>
+                    <IconAction icon="checkmark" label="Sell" on={!shot.held} tone="#1f7a4d" onPress={() => onHold(shot.id, false)} />
+                    <IconAction icon="close" label="Hold" on tone="#9e2b45" onPress={() => onHold(shot.id, true)} />
+                  </>
+                ) : null}
+                <IconAction
+                  icon="information-circle-outline"
+                  label="Details"
+                  onPress={() => {
+                    setPeek(null);
+                    setPieceId(shot.id);
+                  }}
+                />
+              </>
+            );
+          }}
+        />
+      ) : null}
       {keyboardUp ? null : (
       <View style={[styles.jewelTabs, width >= 700 && styles.jewelTabsTablet, { bottom: 12 + insets.bottom }]}>
         {deskTabs.map((item) => {
@@ -3246,104 +3618,6 @@ function writtenAt(at: number) {
   return `${day} · ${time}`;
 }
 
-function fingerGap(touches: ReadonlyArray<{ pageX: number; pageY: number }>) {
-  if (touches.length < 2) return 0;
-  const dx = touches[0].pageX - touches[1].pageX;
-  const dy = touches[0].pageY - touches[1].pageY;
-  return Math.hypot(dx, dy);
-}
-
-function Zoomable({
-  source,
-  width,
-  height,
-  resetKey,
-  onSwipe,
-  captureTap,
-}: {
-  source: ImageSourcePropType;
-  width: number;
-  height: number;
-  resetKey: string;
-  onSwipe?: (dir: number) => void;
-  captureTap?: boolean;
-}) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const saved = useRef(1);
-  const pinchStart = useRef(0);
-  const pinchBase = useRef(1);
-  const lastTap = useRef(0);
-  const pinching = useRef(false);
-  const swipe = useRef(onSwipe);
-  const tap = useRef(Boolean(captureTap));
-  swipe.current = onSwipe;
-  tap.current = Boolean(captureTap);
-
-  useEffect(() => {
-    saved.current = 1;
-    scale.setValue(1);
-  }, [resetKey, scale]);
-
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => tap.current,
-      onMoveShouldSetPanResponder: (event, gesture) => {
-        if (event.nativeEvent.touches.length >= 2) return true;
-        return Math.abs(gesture.dx) > 12 && Math.abs(gesture.dx) > Math.abs(gesture.dy);
-      },
-      onMoveShouldSetPanResponderCapture: (event) => event.nativeEvent.touches.length >= 2,
-      onPanResponderGrant: (event) => {
-        pinching.current = event.nativeEvent.touches.length >= 2;
-        if (pinching.current) {
-          pinchStart.current = fingerGap(event.nativeEvent.touches);
-          pinchBase.current = saved.current;
-        }
-      },
-      onPanResponderMove: (event) => {
-        if (event.nativeEvent.touches.length < 2) return;
-        if (pinchStart.current <= 0) {
-          pinchStart.current = fingerGap(event.nativeEvent.touches);
-          pinchBase.current = saved.current;
-          pinching.current = true;
-          return;
-        }
-        pinching.current = true;
-        const next = Math.min(4, Math.max(1, pinchBase.current * (fingerGap(event.nativeEvent.touches) / pinchStart.current)));
-        saved.current = next;
-        scale.setValue(next);
-      },
-      onPanResponderRelease: (_event, gesture) => {
-        const wasPinch = pinching.current;
-        pinching.current = false;
-        pinchStart.current = 0;
-        if (wasPinch) return;
-        if (swipe.current && saved.current <= 1.05 && Math.abs(gesture.dx) > 48 && Math.abs(gesture.dx) > Math.abs(gesture.dy)) {
-          swipe.current(gesture.dx < 0 ? 1 : -1);
-          return;
-        }
-        const now = Date.now();
-        if (Math.abs(gesture.dx) < 10 && Math.abs(gesture.dy) < 10 && now - lastTap.current < 280) {
-          const next = saved.current > 1.05 ? 1 : 2.6;
-          saved.current = next;
-          lastTap.current = 0;
-          Animated.spring(scale, { toValue: next, useNativeDriver: true, friction: 7 }).start();
-          return;
-        }
-        lastTap.current = now;
-      },
-    }),
-  ).current;
-
-  return (
-    <View
-      {...pan.panHandlers}
-      style={{ width, height, overflow: "hidden", backgroundColor: "#fff", alignItems: "center", justifyContent: "center" }}
-    >
-      <Animated.Image source={source} resizeMode="contain" style={{ width, height, transform: [{ scale }] }} />
-    </View>
-  );
-}
-
 function BackButton({ onPress, floating }: { onPress: () => void; floating?: boolean }) {
   return (
     <Pressable
@@ -3428,7 +3702,7 @@ function OrderThumb({
 }) {
   return (
     <Pressable style={styles.orderShotCard} onPress={onOpen} disabled={!photo}>
-      {photo ? <Image source={photo} style={styles.orderShotPhoto} resizeMode="cover" /> : <View style={styles.orderShotPhoto} />}
+      {photo ? <Image source={photo} style={styles.orderShotPhoto} resizeMode="contain" /> : <View style={styles.orderShotPhoto} />}
       <Text style={styles.orderShotName} numberOfLines={2}>
         {name}
       </Text>
@@ -3436,22 +3710,54 @@ function OrderThumb({
   );
 }
 
-function PhotoPeek({ source, name, onClose }: { source: ImageSourcePropType; name: string; onClose: () => void }) {
-  const { width, height } = useWindowDimensions();
+function LibraryTile({
+  item,
+  slide,
+  tile,
+  saved,
+  qty,
+  onOpen,
+  onWish,
+  onAdd,
+}: {
+  item: Shot;
+  slide?: Slide;
+  tile: number;
+  saved: boolean;
+  qty: number;
+  onOpen: () => void;
+  onWish: () => void;
+  onAdd?: () => void;
+}) {
+  const tiny = tile < 110;
+  const dot = tiny ? 24 : 28;
+  const round = { width: dot, height: dot, borderRadius: dot / 2 };
   return (
-    <Pressable style={styles.peekPage} onPress={onClose}>
-      <Image source={source} resizeMode="contain" style={{ width: width - 24, height: Math.round(height * 0.72) }} />
-      <Text style={styles.peekName}>{name}</Text>
-      <Text style={styles.peekHint}>Tap to close</Text>
-    </Pressable>
-  );
-}
-
-function LibraryTile({ item, tile, onOpen }: { item: Shot; tile: number; onOpen: () => void }) {
-  return (
-    <Pressable onPress={onOpen} style={{ width: tile, height: tile, backgroundColor: "#efe4da" }}>
-      <Image source={item.source} resizeMode="cover" style={{ width: "100%", height: "100%" }} />
-    </Pressable>
+    <View style={{ width: tile, backgroundColor: "#fff" }}>
+      <Pressable onPress={onOpen} style={{ height: Math.round(tile * 1.4), backgroundColor: "#efe4da" }} accessibilityLabel={slide?.video ? `${item.name} video` : item.name}>
+        <Image source={slide?.source ?? item.source} resizeMode="contain" resizeMethod="resize" resizeMultiplier={2} style={{ width: "100%", height: "100%" }} />
+        {needsMark(slide?.source ?? item.source) ? <Image source={appLogo} style={{ position: "absolute", right: 6, bottom: 6, width: Math.max(22, tile * 0.18), height: Math.max(22, tile * 0.18), borderRadius: 99, opacity: 0.88 }} /> : null}
+        {slide?.video ? <PlayMark small={tile < 160} /> : null}
+      </Pressable>
+      <View style={styles.libBar}>
+        <Text style={[styles.libPriceText, tiny && { fontSize: 11 }, item.held && { color: "#9e2b45" }]} numberOfLines={1}>{item.held ? "Hold" : inr(item.price)}</Text>
+        <View style={{ flexDirection: "row", gap: 6, alignItems: "center" }}>
+          <Pressable accessibilityLabel="Favourite" hitSlop={4} onPress={onWish} style={[styles.libIcon, round, saved && styles.tileHeartOn]}>
+            <Ionicons name={saved ? "heart" : "heart-outline"} size={15} color={saved ? "#fff" : "#38221e"} />
+          </Pressable>
+          {onAdd ? (
+            <Pressable accessibilityLabel="Add to cart" hitSlop={4} onPress={onAdd} style={[styles.libIcon, round, { backgroundColor: "#7a1f3f" }]}>
+              <Ionicons name={qty > 0 ? "cart" : "cart-outline"} size={15} color="#fff" />
+              {qty > 0 ? (
+                <View style={styles.libQty}>
+                  <Text style={styles.libQtyText}>{qty}</Text>
+                </View>
+              ) : null}
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    </View>
   );
 }
 
@@ -3461,6 +3767,8 @@ function ClothCard({
   saved,
   qty,
   onOpen,
+  onPeek,
+  showPeek = true,
   onWish,
   onAdd,
   onLess,
@@ -3470,13 +3778,18 @@ function ClothCard({
   saved: boolean;
   qty: number;
   onOpen: () => void;
+  onPeek?: () => void;
+  showPeek?: boolean;
   onWish: () => void;
-  onAdd: () => void;
+  onAdd?: () => void;
   onLess: () => void;
 }) {
   const off = item.mrp > item.price ? Math.round((1 - item.price / item.mrp) * 100) : 0;
-  const photoHeight = Math.round(tile * 1.62);
+  const photoHeight = Math.round(tile * 1.5);
   const [loaded, setLoaded] = useState(false);
+  const mark = highlightOf(item);
+  const media = [item.photos.length > 1 ? `${item.photos.length} photos` : "", item.videos.length ? "▶ Video" : ""].filter(Boolean).join(" · ");
+  const tag = item.held ? "On hold" : [mark ? `★ ${mark}` : "", media].filter(Boolean).join(" · ");
   return (
     <View style={[styles.dealCard, { width: tile }]}>
       <View style={[styles.tile, { height: photoHeight }]}>
@@ -3485,24 +3798,30 @@ function ClothCard({
             <ShimmerFill width={tile} />
           </View>
         ) : null}
-        <Pressable onPress={onOpen} style={styles.photoWell}>
+        <Pressable onPress={onOpen} onLongPress={onPeek} style={styles.photoWell}>
           <Image
             source={item.source}
             resizeMode="contain"
+            resizeMethod="resize"
+            resizeMultiplier={2}
             style={[styles.photoFit, { opacity: loaded ? 1 : 0 }]}
             onLoadStart={() => setLoaded(false)}
             onLoad={() => setLoaded(true)}
           />
+          {needsMark(item.source) ? <Image source={appLogo} style={{ position: "absolute", right: 8, bottom: 8, width: 36, height: 36, borderRadius: 18, opacity: 0.88 }} /> : null}
         </Pressable>
-        {off > 0 ? (
-          <View style={styles.offBadge}>
-            <Text style={styles.offBadgeText}>{off}% off</Text>
-          </View>
-        ) : null}
-        <Pressable style={[styles.tileHeart, saved && styles.tileHeartOn]} onPress={onWish}>
+      </View>
+      <View style={styles.cardBar}>
+        <Pressable accessibilityLabel="Favourite" hitSlop={4} style={[styles.tileHeart, saved && styles.tileHeartOn]} onPress={onWish}>
           <Ionicons name={saved ? "heart" : "heart-outline"} size={16} color={saved ? "#fff" : "#38221e"} />
         </Pressable>
-        {qty > 0 ? (
+        {showPeek && (qty === 0 || tile >= 170) ? (
+          <Pressable accessibilityLabel="Zoom" style={styles.tilePeek} onPress={onPeek ?? onOpen} hitSlop={4}>
+            <Ionicons name="expand-outline" size={15} color="#7a1f3f" />
+          </Pressable>
+        ) : null}
+        <View style={{ flex: 1 }} />
+        {!onAdd ? null : qty > 0 ? (
           <View style={styles.tileQty}>
             <Pressable style={styles.tileQtyHit} onPress={onLess} hitSlop={6}>
               <Ionicons name="remove" size={15} color="#fff" />
@@ -3513,17 +3832,18 @@ function ClothCard({
             </Pressable>
           </View>
         ) : (
-          <Pressable style={styles.tileAdd} onPress={onAdd}>
+          <Pressable accessibilityLabel="Add to cart" style={styles.tileAdd} onPress={onAdd}>
             <Ionicons name="add" size={20} color="#fff" />
           </Pressable>
         )}
       </View>
       <View style={styles.dealBody}>
         <Pressable onPress={onOpen}>
-          <Text style={styles.galleryCat} numberOfLines={1}>
+          {tag ? <Text style={[styles.cardTag, item.held && { color: "#9e2b45" }]} numberOfLines={1}>{tag}</Text> : null}
+          <Text style={[styles.galleryCat, { paddingTop: 2 }]} numberOfLines={1}>
             {item.collectionName}
           </Text>
-          <Text style={styles.tileName} numberOfLines={2}>
+          <Text style={[styles.tileName, { paddingTop: 2, minHeight: 20 }]} numberOfLines={2}>
             {item.name}
           </Text>
           <Text style={styles.cardPrices} numberOfLines={1}>
@@ -3543,12 +3863,14 @@ function Field({
   onChange,
   multiline,
   keyboard,
+  locked,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   multiline?: boolean;
   keyboard?: "default" | "number-pad";
+  locked?: boolean;
 }) {
   return (
     <View style={styles.field}>
@@ -3556,9 +3878,10 @@ function Field({
       <TextInput
         value={value}
         onChangeText={onChange}
+        editable={!locked}
         multiline={multiline}
         keyboardType={keyboard ?? "default"}
-        style={[styles.input, multiline && styles.inputMulti]}
+        style={[styles.input, multiline && styles.inputMulti, locked && { color: "#6d6258" }]}
         placeholderTextColor="#8a7b70"
       />
     </View>
@@ -3980,7 +4303,7 @@ const styles = StyleSheet.create({
   bannerTablet: { height: 340, marginHorizontal: 24 },
   bannerScrim: { position: "absolute", left: 0, right: 0, bottom: 0, height: 128, backgroundColor: "rgba(28,8,12,0.48)" },
   bannerGlow: { position: "absolute", top: -70, right: -30, width: 210, height: 210, borderRadius: 105, backgroundColor: "rgba(233,196,106,0.28)" },
-  bannerCopy: { position: "absolute", left: 16, right: 16, bottom: 16 },
+  bannerCopy: { flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: "#2a1018" },
   bannerTitle: { color: "#7a1f3f", fontFamily: serif, fontSize: 28, fontWeight: "700" },
   bannerTitleChip: { alignSelf: "flex-start", backgroundColor: "rgba(255,255,255,0.92)", overflow: "hidden", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 2 },
   shopNowPill: {
@@ -3999,11 +4322,8 @@ const styles = StyleSheet.create({
   mosaicBig: { flex: 1.15, borderRadius: 16, overflow: "hidden", backgroundColor: "#f6efe8" },
   mosaicSide: { flex: 1, gap: 10 },
   mosaicSmall: { flex: 1, borderRadius: 16, overflow: "hidden", backgroundColor: "#f6efe8" },
+  mosaicHit: { position: "absolute", left: 4, right: 4, bottom: 4 },
   mosaicLabel: {
-    position: "absolute",
-    left: 8,
-    right: 8,
-    bottom: 8,
     backgroundColor: "rgba(255,255,255,0.92)",
     borderRadius: 10,
     paddingHorizontal: 10,
@@ -4132,7 +4452,7 @@ const styles = StyleSheet.create({
   pingWho: { color: "#7a3a42", fontSize: 13 },
   pingMeta: { flexDirection: "row", alignItems: "center", gap: 10 },
   pingThumb: { width: 44, height: 56, borderRadius: 10, backgroundColor: "#f4efe6" },
-  orderShot: { gap: 8, marginTop: 10 },
+  orderShot: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 6 },
   orderShotRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 },
   orderShotCard: { width: 56 },
   orderShotPhoto: { width: 56, height: 72, borderRadius: 8, backgroundColor: "#f4efe6" },
@@ -4191,13 +4511,23 @@ const styles = StyleSheet.create({
   gridRowTablet: { paddingHorizontal: 24 },
   libraryGrid: { paddingBottom: 110, backgroundColor: "#f7f1e7" },
   libraryRow: { gap: 2, marginTop: 2 },
+  libBar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", columnGap: 4, rowGap: 4, paddingHorizontal: 6, paddingVertical: 6 },
+  libPriceText: { color: "#7a1f3f", fontSize: 13, fontWeight: "800" },
+  libIcon: { backgroundColor: "#f4ece2", alignItems: "center", justifyContent: "center" },
+  cardBar: { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 8 },
+  cardTag: { color: "#b5651d", fontSize: 11, fontWeight: "800", paddingHorizontal: 2, paddingTop: 4 },
+  libQty: { position: "absolute", top: -5, right: -3, minWidth: 15, height: 15, borderRadius: 8, backgroundColor: "#f0c869", alignItems: "center", justifyContent: "center", paddingHorizontal: 3 },
+  libQtyText: { color: "#2a1018", fontSize: 10, fontWeight: "800" },
+  premiumAlbum: { backgroundColor: "#2a1018", borderColor: "#f0c869", alignItems: "center", justifyContent: "center" },
+  premiumCard: { backgroundColor: "#2a1018", borderColor: "#f0c869" },
+  premiumFact: { backgroundColor: "#2a1018", color: "#f0c869", borderColor: "#f0c869", fontWeight: "800" },
   dealCard: {
     backgroundColor: "#fff",
     borderRadius: 18,
     borderWidth: 1,
     borderColor: "#ead7b4",
-    padding: 10,
-    paddingBottom: 12,
+    padding: 6,
+    paddingBottom: 10,
     shadowColor: "#33101f",
     shadowOpacity: 0.1,
     shadowRadius: 14,
@@ -4205,7 +4535,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   tile: { borderRadius: 12, overflow: "hidden", backgroundColor: "#f4f1ec" },
-  photoWell: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "#f4f1ec", paddingHorizontal: 8, paddingTop: 10, paddingBottom: 8 },
+  photoWell: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "#f4f1ec" },
   photoFit: { width: "100%", height: "100%" },
   tileLoader: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, overflow: "hidden", backgroundColor: "#e9ded0" },
   skLine: { height: 12, borderRadius: 6, backgroundColor: "#e2d4c2", marginVertical: 5 },
@@ -4220,7 +4550,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   offBadgeText: { color: "#ffffff", fontSize: 10, fontWeight: "800", letterSpacing: 0.6 },
-  dealBody: { paddingHorizontal: 2, paddingTop: 10, gap: 2, minHeight: 72 },
+  dealBody: { paddingHorizontal: 2, paddingTop: 4, gap: 2 },
   cardPrices: { paddingHorizontal: 2, paddingBottom: 2, paddingTop: 2 },
   salePrice: { color: "#1c1c1c", fontSize: 15, fontWeight: "800" },
   mrpPrice: { color: "#9a9088", fontSize: 11, textDecorationLine: "line-through" },
@@ -4241,58 +4571,14 @@ const styles = StyleSheet.create({
   qtyNum: { color: "#fff", fontSize: 15, fontWeight: "700" },
   qtyBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, borderRadius: 14 },
   addBtnText: { color: "#ffffff", fontSize: 13, fontWeight: "700" },
-  tileHeart: {
-    position: "absolute",
-    top: 6,
-    right: 6,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.95)",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 3,
-  },
+  tileHeart: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#f4ece2", alignItems: "center", justifyContent: "center" },
   tileHeartOn: { backgroundColor: "#7a1f3f" },
+  tilePeek: { width: 32, height: 32, borderRadius: 16, backgroundColor: "#f4ece2", alignItems: "center", justifyContent: "center" },
   tileHeartMark: { fontSize: 16, color: "#111111" },
-  tileAdd: {
-    position: "absolute",
-    right: 8,
-    bottom: 8,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: "#7a1f3f",
-    alignItems: "center",
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
-  },
-  tileQty: {
-    position: "absolute",
-    right: 8,
-    bottom: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#7a1f3f",
-    borderRadius: 19,
-    paddingHorizontal: 4,
-    height: 38,
-    shadowColor: "#000",
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
-  },
-  tileQtyHit: { width: 30, height: 38, alignItems: "center", justifyContent: "center" },
-  tileQtyNum: { color: "#fff", fontSize: 14, fontWeight: "800", minWidth: 16, textAlign: "center" },
+  tileAdd: { width: 34, height: 34, borderRadius: 17, backgroundColor: "#7a1f3f", alignItems: "center", justifyContent: "center" },
+  tileQty: { flexDirection: "row", alignItems: "center", backgroundColor: "#7a1f3f", borderRadius: 17, paddingHorizontal: 2, height: 34 },
+  tileQtyHit: { width: 26, height: 34, alignItems: "center", justifyContent: "center" },
+  tileQtyNum: { color: "#fff", fontSize: 14, fontWeight: "800", minWidth: 14, textAlign: "center" },
   heartOn: { color: "#7a1f3f" },
   tileName: { color: "#33201f", fontSize: 13, fontWeight: "700", lineHeight: 17, paddingHorizontal: 2, paddingTop: 8, minHeight: 34 },
   galleryCat: { color: "#7a1f3f", fontSize: 12, fontWeight: "700", paddingHorizontal: 2, paddingTop: 8 },
@@ -4362,18 +4648,7 @@ const styles = StyleSheet.create({
   },
   viewMoreText: { color: "#f7f1e7", fontSize: 12 },
   viewMoreCount: { color: "#f7f1e7", fontSize: 16, marginTop: 2 },
-  zoomChip: {
-    position: "absolute",
-    left: 12,
-    bottom: 12,
-    backgroundColor: "rgba(60,16,24,0.72)",
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
+  zoomChip: { backgroundColor: "#7a1f3f", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9, flexDirection: "row", alignItems: "center", gap: 6 },
   zoomChipText: { color: "#f7f1e7", fontSize: 13 },
   zoomPage: {
     position: "absolute",

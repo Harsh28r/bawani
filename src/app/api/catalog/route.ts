@@ -36,6 +36,7 @@ export async function GET(request: Request) {
     ]);
     const used = new Map<string, number>();
     for (const order of orders) {
+      if (order.status === "rejected") continue;
       for (const line of order.lines ?? []) {
         used.set(line.id, (used.get(line.id) ?? 0) + (Number(line.qty) || 0));
       }
@@ -43,8 +44,9 @@ export async function GET(request: Request) {
     const stock = pieces.map((piece) => ({
       ...piece,
       stock: Math.max(0, piece.stock - (used.get(piece.id) ?? 0)),
+      sold: used.get(piece.id) ?? 0,
     }));
-    return NextResponse.json({ pieces: stock, categories, sections }, { headers });
+    return NextResponse.json({ pieces: stock, categories, sections, edition: 2 }, { headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not read the catalog.";
     return NextResponse.json({ error: message }, { status: 503, headers });
@@ -66,13 +68,17 @@ export async function POST(request: Request) {
     stock?: number;
     photo?: string;
     photos?: string[];
+    videos?: string[];
     append?: boolean;
   };
   const photos = Array.isArray(body.photos) && body.photos.length > 0 ? body.photos : body.photo ? [body.photo] : [];
+  const videos = Array.isArray(body.videos)
+    ? body.videos.filter((item) => typeof item === "string" && /^(https:\/\/|\/api\/media\/)/.test(item)).slice(0, 10)
+    : undefined;
   if (!body.name?.trim()) {
     return NextResponse.json({ error: "Name the piece." }, { status: 400, headers });
   }
-  if (photos.length === 0) {
+  if (photos.length === 0 && !(body.append && body.id && videos?.length)) {
     return NextResponse.json({ error: "Add a photo of the cloth." }, { status: 400, headers });
   }
   if (!body.price || body.price <= 0) {
@@ -90,6 +96,7 @@ export async function POST(request: Request) {
       mrp: Number(body.mrp || body.price),
       stock: Number(body.stock || 1),
       photos,
+      videos,
       append: body.append,
     });
     return NextResponse.json({ piece }, { headers });

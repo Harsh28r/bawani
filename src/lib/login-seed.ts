@@ -8,6 +8,7 @@ export type LoginRecord = {
   area: string;
   pin: string;
   perms?: string[];
+  permV?: number;
 };
 
 export function phoneDigits(phone: string) {

@@ -3,14 +3,18 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Fabric, PRESETS } from "@/components/Fabric";
+import { mediaSlides, PhotoPeek } from "@/components/PhotoPeek";
 import { PresetRow } from "@/components/PresetRow";
+import { useClothLooks } from "@/lib/cloth-looks";
 import { publishCategory } from "@/lib/publish-photo";
-import { can } from "@/lib/format";
+import { can, inr } from "@/lib/format";
+import { AUTO_CATALOGS, autoCatalog, catalogOrder, highlightOf, inCatalog, PREMIUM_ID } from "@/lib/catalog-rules";
 import { useHouse } from "@/lib/store";
 
 export function CollectionsView() {
   const { collections, products, addCollection, session } = useHouse();
   const canUpload = can(session, "upload");
+  const { choices, addLook } = useClothLooks();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const kind = "saree" as const;
@@ -29,17 +33,24 @@ export function CollectionsView() {
     const rows = products.filter((product) => {
       const collection = sareeCollections.find((item) => item.id === product.collectionId);
       if (!collection) return false;
-      return album === "all" || product.collectionId === album;
-    });
+      return album === "all" || inCatalog(product, album);
+    }).sort(catalogOrder(album));
     return rows.map((product) => ({
       product,
       collection: sareeCollections.find((item) => item.id === product.collectionId),
     }));
   }, [album, products, sareeCollections]);
 
+  const tiles = gallery.flatMap(({ product, collection }) => {
+    const own = mediaSlides([product], (item) => `${item.name} · ${inr(item.price)}`);
+    return (own.length ? own : [null]).map((slide, part) => ({ product, collection, slide, part, total: own.length }));
+  });
+  const slides = tiles.flatMap((tile) => (tile.slide ? [tile.slide] : []));
+  const auto = autoCatalog(album);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const cloth = PRESETS.find((item) => item.id === preset) ?? PRESETS[0];
+    const cloth = choices.find((item) => item.id === preset) ?? PRESETS[0];
     if (!name.trim()) {
       setError("Name the category.");
       return;
@@ -85,11 +96,11 @@ export function CollectionsView() {
 
   return (
     <div>
-      <header className="page-head split-head">
+      <header className="page-head split-head collections-head">
         <div>
           <p className="eyebrow">House catalog</p>
           <h1>Collections</h1>
-          <p className="lede">Every saree in the house, grouped by category. Tap a photo to open that collection.</p>
+          <p className="lede">Every saree in the house, grouped by category. Tap a photo to see it big. Tap the name to open that collection.</p>
         </div>
         {canUpload ? (
           <button type="button" className="btn primary" onClick={() => setOpen((value) => !value)}>
@@ -118,7 +129,8 @@ export function CollectionsView() {
               placeholder="Open this tray first when the shop is buying for a wedding."
             />
           </label>
-          <PresetRow value={preset} choices={PRESETS} onChange={setPreset} />
+          <p className="preset-label">Cloth look · Zari and uploaded photos</p>
+          <PresetRow value={preset} choices={choices} onChange={setPreset} onLookAdded={addLook} />
           {error ? <p className="notice">{error}</p> : null}
           <button className="btn primary" type="submit">
             Save category
@@ -127,8 +139,19 @@ export function CollectionsView() {
       ) : null}
       <div className="gallery-albums">
         <button type="button" className={album === "all" ? "chip on" : "chip"} onClick={() => setAlbum("all")}>
-          All · {products.filter((product) => sareeCollections.some((item) => item.id === product.collectionId)).length}
+          All <b className="chip-count">{products.filter((product) => sareeCollections.some((item) => item.id === product.collectionId)).length}</b>
         </button>
+        {AUTO_CATALOGS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            title={item.short}
+            className={`chip${album === item.id ? " on" : ""} ${item.id === PREMIUM_ID ? "chip-premium" : "chip-auto"}`}
+            onClick={() => setAlbum(item.id)}
+          >
+            {item.id === PREMIUM_ID ? "★ " : ""}{item.name} <b className="chip-count">{products.filter((product) => inCatalog(product, item.id)).length}</b>
+          </button>
+        ))}
         {albumOrder.map((collection) => {
           const count = products.filter((product) => product.collectionId === collection.id).length;
           return (
@@ -138,42 +161,55 @@ export function CollectionsView() {
               className={`${album === collection.id ? "chip on" : "chip"}${count === 0 ? " chip-empty" : ""}`}
               onClick={() => setAlbum(collection.id)}
             >
-              {collection.name} · {count}
+              {collection.name} <b className="chip-count">{count}</b>
             </button>
           );
         })}
       </div>
-      {album !== "all" ? (
+      {auto ? (
+        <p className="gallery-open">{auto.note}</p>
+      ) : album !== "all" ? (
         <p className="gallery-open">
-          <Link href={`/collections/${album}`}>Open {sareeCollections.find((item) => item.id === album)?.name} to upload</Link>
+          <Link href={`/collections/${album}`} className="btn primary">
+            Upload saree to {sareeCollections.find((item) => item.id === album)?.name}
+          </Link>
         </p>
       ) : null}
       {gallery.length === 0 ? (
         <p className="empty gallery-empty">
           {album === "all"
             ? "No saree in the house yet. Open a collection and upload cloth."
-            : "No saree in this category yet. Open it to upload cloth."}
+            : auto
+              ? `Nothing in ${auto.name} yet.`
+              : "No saree in this category yet. Open it to upload cloth."}
         </p>
       ) : null}
       <div className="house-gallery">
-        {gallery.map(({ product, collection }) => (
-          <Link key={product.id} href={`/collections/${product.collectionId}`} className="gallery-tile">
-            {product.photo ? (
-              <img src={product.photo} alt="" />
-            ) : (
-              <Fabric
-                pattern={product.pattern}
-                ground={product.ground}
-                ink={product.ink}
-                accent={product.accent}
-                className="shot-fill"
-              />
-            )}
-            <span className="gallery-caption">
+        {tiles.map(({ product, collection, slide, part, total }) => (
+          <div key={slide?.key ?? product.id} className="gallery-tile">
+            <div className="gallery-shot">
+              {slide ? (
+                <PhotoPeek src={slide.src} video={slide.video} alt={product.name} fill slides={slides} index={slides.indexOf(slide)} />
+              ) : (
+                <Fabric
+                  pattern={product.pattern}
+                  ground={product.ground}
+                  ink={product.ink}
+                  accent={product.accent}
+                  className="shot-fill"
+                />
+              )}
+            </div>
+            <Link href={`/collections/${product.collectionId}`} className="gallery-caption">
               <strong>{collection?.name ?? "Catalogue"}</strong>
-              <em>{product.name}</em>
-            </span>
-          </Link>
+              <em>{product.name} · {inr(product.price)}</em>
+              {highlightOf(product) || total > 1 || product.sold ? (
+                <small>
+                  {[highlightOf(product), product.sold ? `${product.sold} sold` : "", slide?.video ? "Video" : total > 1 ? `${part + 1}/${total}` : ""].filter(Boolean).join(" · ")}
+                </small>
+              ) : null}
+            </Link>
+          </div>
         ))}
       </div>
     </div>

@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { houseKeyOk } from "@/lib/house-key";
+import { loginMay } from "@/lib/login-disk";
 import { readCatalog } from "@/lib/catalog-disk";
-import { notifyDeskOrder } from "@/lib/fcm";
+import { notifyDeskOrder, notifyOrderDecision } from "@/lib/fcm";
 import { readFieldOrders, saveFieldOrder, updateFieldOrderStatus } from "@/lib/order-disk";
+import { stockLines } from "@/lib/order-stock";
 
 export const dynamic = "force-dynamic";
 
@@ -29,18 +31,16 @@ export async function GET(request: Request) {
   try {
     const [orders, pieces] = await Promise.all([readFieldOrders(), readCatalog()]);
     const photos = new Map(pieces.map((piece) => [piece.id, piece.photo]));
-    return NextResponse.json(
-      {
-        orders: orders.map((order) => ({
-          ...order,
-          lines: (order.lines ?? []).map((line) => ({
-            ...line,
-            photo: line.photo || photos.get(line.id) || "",
-          })),
+    const withStock = await Promise.all(
+      orders.map(async (order) => ({
+        ...order,
+        lines: (await stockLines(order.lines ?? [], order.id)).map((line) => ({
+          ...line,
+          photo: line.photo || photos.get(line.id) || "",
         })),
-      },
-      { headers },
+      })),
     );
+    return NextResponse.json({ orders: withStock }, { headers });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Could not read the orders.";
     return NextResponse.json({ error: message }, { status: 503, headers });
@@ -85,6 +85,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "This order has no cloth." }, { status: 400, headers });
   }
   try {
+    const checked = await stockLines(lines);
     const order = await saveFieldOrder({
       id: body.id?.trim() || `ord-${Date.now()}`,
       code: body.code,
@@ -96,13 +97,13 @@ export async function POST(request: Request) {
       pin: (body.pin ?? "").replace(/\D/g, "").slice(0, 6),
       place: body.place?.trim() || "",
       note: body.note?.trim() || "",
-      lines,
+      lines: checked,
       total: Number(body.total) || lines.reduce((sum, line) => sum + line.price * line.qty, 0),
       lat: Number(body.lat) || 0,
       lng: Number(body.lng) || 0,
-      status: body.status?.trim() || "placed",
+      status: "review",
     });
-    void notifyDeskOrder(order).catch(() => {
+    void notifyDeskOrder(order, checked).catch(() => {
       /* the order is already saved */
     });
     return NextResponse.json({ order }, { headers });
@@ -115,14 +116,42 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   const denied = locked(request);
   if (denied) return denied;
-  const body = (await request.json()) as { id?: string; status?: string };
+  const body = (await request.json()) as { id?: string; status?: string; by?: string };
   const id = body.id?.trim() ?? "";
   const status = body.status?.trim() ?? "";
-  if (!id || !status) {
+  if (!id || !["placed", "packed", "out", "delivered", "rejected"].includes(status)) {
     return NextResponse.json({ error: "Order id and status are required." }, { status: 400, headers });
   }
   try {
-    const found = await updateFieldOrderStatus(id, status);
+    const current = (await readFieldOrders()).find((order) => order.id === id);
+    if (!current) {
+      return NextResponse.json({ error: "No such order." }, { status: 404, headers });
+    }
+    const waiting = (current.status ?? "placed") === "review";
+    if (status === "placed" || status === "rejected") {
+      if (!waiting && status === "placed" && current.status !== "review") {
+        return NextResponse.json({ error: "This order is already past approval." }, { status: 400, headers });
+      }
+      if (!waiting) {
+        return NextResponse.json({ error: "Only a waiting order can be approved or refused." }, { status: 400, headers });
+      }
+      const actor = body.by ? await loginMay(body.by, "approve") : null;
+      if (!actor) {
+        return NextResponse.json({ error: "This login does not have the approve permission." }, { status: 403, headers });
+      }
+      const checked = await stockLines(current.lines ?? [], current.id);
+      await updateFieldOrderStatus(id, status, actor.name);
+      void notifyOrderDecision({ ...current, status }, status, checked).catch(() => undefined);
+      return NextResponse.json({ ok: true, lines: checked }, { headers });
+    }
+    if (waiting || current.status === "rejected") {
+      return NextResponse.json({ error: "Approve this order before it is packed or sent." }, { status: 400, headers });
+    }
+    const actor = body.by ? await loginMay(body.by, "dispatch") : null;
+    if (!actor) {
+      return NextResponse.json({ error: "This login does not have the dispatch permission." }, { status: 403, headers });
+    }
+    const found = await updateFieldOrderStatus(id, status, actor.name);
     if (!found) {
       return NextResponse.json({ error: "No such order." }, { status: 404, headers });
     }

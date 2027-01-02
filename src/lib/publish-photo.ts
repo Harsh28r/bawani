@@ -1,4 +1,5 @@
 import { houseKeyHeaders } from "./house-key";
+import { coverFor, uploadMedia } from "./media-upload";
 
 export async function publishCategory(input: {
   id?: string;
@@ -36,15 +37,18 @@ export async function publishCatalogPhotos(input: {
   mrp: number;
   stock: number;
   photos: string[];
+  videos?: string[];
   append?: boolean;
 }) {
+  const photos = await uploadMedia(input.append ? input.photos : await coverFor(input.photos, input.videos ?? []));
+  const videos = input.videos ? await uploadMedia(input.videos) : undefined;
   const response = await fetch("/api/catalog", {
     method: "POST",
     headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
-    body: JSON.stringify(input),
+    body: JSON.stringify({ ...input, photos, videos }),
   });
   const body = (await response.json()) as {
-    piece?: { id: string; photo: string; photos: string[] };
+    piece?: { id: string; photo: string; photos: string[]; videos?: string[] };
     error?: string;
   };
   if (!response.ok || !body.piece) throw new Error(body.error || "Could not save the photo.");

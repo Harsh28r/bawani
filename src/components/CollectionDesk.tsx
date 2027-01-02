@@ -3,10 +3,15 @@
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Fabric, PRESETS } from "@/components/Fabric";
+import { useClothLooks } from "@/lib/cloth-looks";
 import { PhotoDrop } from "@/components/PhotoDrop";
+import { mediaSlides, PhotoPeek, PickedMedia, slideAt } from "@/components/PhotoPeek";
 import { PresetRow } from "@/components/PresetRow";
-import { inr } from "@/lib/format";
-import { readPhotoFiles } from "@/lib/image";
+import { can, inr } from "@/lib/format";
+import { MEDIA_ACCEPT, pickMedia, pickPhotos } from "@/lib/media-upload";
+import { autoCatalog, highlightOf, rangeOf } from "@/lib/catalog-rules";
+import { DiscountRow } from "@/components/DiscountRow";
+import { houseKeyHeaders } from "@/lib/house-key";
 
 type SplitBox = { x: number; y: number; w: number; h: number };
 
@@ -27,7 +32,7 @@ function cropRegion(src: string, box: SplitBox) {
         return;
       }
       context.drawImage(image, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-      resolve(canvas.toDataURL("image/jpeg", 0.85));
+      resolve(canvas.toDataURL("image/jpeg", 0.97));
     };
     image.onerror = () => reject(new Error("Could not read this photo."));
     image.src = src;
@@ -42,6 +47,7 @@ export function CollectionDesk({ id }: { id: string }) {
   const router = useRouter();
   const collection = collections.find((item) => item.id === id);
   const pieces = products.filter((product) => product.collectionId === id);
+  const allSlides = mediaSlides(pieces);
   const [name, setName] = useState("");
   const [fabric, setFabric] = useState("");
   const [sku, setSku] = useState("");
@@ -50,6 +56,7 @@ export function CollectionDesk({ id }: { id: string }) {
   const [stock, setStock] = useState("6");
   const [preset, setPreset] = useState("same");
   const [photos, setPhotos] = useState<string[]>([]);
+  const [videos, setVideos] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -65,10 +72,12 @@ export function CollectionDesk({ id }: { id: string }) {
   const [splitRect, setSplitRect] = useState<SplitBox | null>(null);
   const splitStage = useRef<HTMLDivElement | null>(null);
   const splitDrag = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const canUpload = session?.role === "super" || session?.role === "admin";
+  const canUpload = can(session, "upload");
+  const canHold = can(session, "hold");
+  const { looks, addLook } = useClothLooks();
 
   const choices = useMemo(() => {
-    if (!collection) return PRESETS;
+    if (!collection) return [...looks, ...PRESETS];
     return [
       {
         id: "same",
@@ -78,9 +87,10 @@ export function CollectionDesk({ id }: { id: string }) {
         ink: collection.ink,
         accent: collection.accent,
       },
+      ...looks,
       ...PRESETS,
     ];
-  }, [collection]);
+  }, [collection, looks]);
 
   const housePhotos = useMemo(() => {
     const seen = new Set<string>();
@@ -108,8 +118,9 @@ export function CollectionDesk({ id }: { id: string }) {
   async function onPhotos(files: FileList | undefined) {
     if (!files?.length) return;
     try {
-      const next = await readPhotoFiles(files);
-      setPhotos((current) => [...current, ...next]);
+      const next = await pickMedia(files);
+      setPhotos((current) => [...current, ...next.photos]);
+      setVideos((current) => [...current, ...next.videos]);
       setError(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not read this photo.");
@@ -118,7 +129,7 @@ export function CollectionDesk({ id }: { id: string }) {
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if (photos.length === 0) {
+    if (photos.length === 0 && videos.length === 0) {
       setError("Add at least one photo. A saree can have several.");
       return;
     }
@@ -156,6 +167,7 @@ export function CollectionDesk({ id }: { id: string }) {
         mrp: Number(mrp || price),
         stock: Number(stock || 0),
         photos,
+        videos,
       });
       const message = addProduct({
         id: saved.id,
@@ -172,6 +184,7 @@ export function CollectionDesk({ id }: { id: string }) {
         accent: cloth.accent,
         photo: saved.photos[0],
         photos: saved.photos,
+        videos: saved.videos ?? [],
       });
       if (message) {
         setError(message);
@@ -184,8 +197,9 @@ export function CollectionDesk({ id }: { id: string }) {
       setMrp("");
       setStock("6");
       setPhotos([]);
+      setVideos([]);
       setError(null);
-      setOpen(false);
+      setOpen(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not save the photo.");
     } finally {
@@ -287,7 +301,7 @@ export function CollectionDesk({ id }: { id: string }) {
       return;
     }
     const photos = editPiece.photos?.length ? editPiece.photos : editPiece.photo ? [editPiece.photo] : [];
-    if (photos.length === 0) {
+    if (photos.length === 0 && videos.length === 0) {
       setError("This piece has no photo to keep.");
       return;
     }
@@ -302,8 +316,9 @@ export function CollectionDesk({ id }: { id: string }) {
         fabric: draft.fabric.trim() || editPiece.fabric,
         price: priceNumber,
         mrp: Number(draft.mrp || priceNumber),
-        stock: Number(draft.stock || 0),
+        stock: Number(draft.stock || 0) + (editPiece.sold ?? 0),
         photos,
+        videos: editPiece.videos ?? [],
       });
       updateProduct({
         ...editPiece,
@@ -314,6 +329,7 @@ export function CollectionDesk({ id }: { id: string }) {
         stock: Number(draft.stock || 0),
         photo: saved.photos[0] ?? editPiece.photo,
         photos: saved.photos.length ? saved.photos : editPiece.photos,
+        videos: saved.videos ?? [],
       });
       setEditPiece(null);
       setError(null);
@@ -349,7 +365,7 @@ export function CollectionDesk({ id }: { id: string }) {
   async function onSplitFiles(files: FileList | undefined) {
     if (!files?.length) return;
     try {
-      const next = await readPhotoFiles(files);
+      const next = await pickPhotos(files);
       setSplit({ src: next[0], boxes: [] });
       setSplitDrafts([]);
       setSplitRect(null);
@@ -477,8 +493,8 @@ export function CollectionDesk({ id }: { id: string }) {
     }
   }
 
-  async function addMore(productId: string, files: FileList | undefined) {
-    if (!files?.length) return;
+  async function addMore(productId: string, files: File[]) {
+    if (!files.length) return;
     const product = pieces.find((item) => item.id === productId);
     if (!product) return;
     setSaving(true);
@@ -495,7 +511,7 @@ export function CollectionDesk({ id }: { id: string }) {
         accent: collection!.accent,
         by: collection!.by,
       });
-      const next = await readPhotoFiles(files);
+      const next = await pickMedia(files);
       const saved = await publishCatalogPhotos({
         id: product.id,
         collectionId: collection!.id,
@@ -505,11 +521,12 @@ export function CollectionDesk({ id }: { id: string }) {
         fabric: product.fabric,
         price: product.price,
         mrp: product.mrp,
-        stock: product.stock,
-        photos: next,
+        stock: product.stock + (product.sold ?? 0),
+        photos: next.photos,
+        videos: next.videos,
         append: true,
       });
-      setProductPhotos(product.id, saved.photos);
+      setProductPhotos(product.id, saved.photos, saved.videos ?? []);
       setError(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not add the photos.");
@@ -540,7 +557,7 @@ export function CollectionDesk({ id }: { id: string }) {
                 setSplitOpen(false);
               }}
             >
-              {open ? "Close" : "Upload from this computer"}
+              {open ? "Close" : "+ Add piece"}
             </button>
             <button
               type="button"
@@ -614,11 +631,15 @@ export function CollectionDesk({ id }: { id: string }) {
               <span>MRP</span>
               <input value={draft.mrp} onChange={(event) => setDraft({ ...draft, mrp: event.target.value })} inputMode="numeric" />
             </label>
+            <DiscountRow price={draft.price} mrp={draft.mrp} onPrice={(next) => setDraft({ ...draft, price: next })} />
             <label className="field">
               <span>In the house</span>
               <input value={draft.stock} onChange={(event) => setDraft({ ...draft, stock: event.target.value })} inputMode="numeric" />
             </label>
           </div>
+          {editPiece.videos?.length ? (
+            <PickedMedia photos={[]} videos={editPiece.videos} onPhotos={() => undefined} onVideos={(videos) => setEditPiece({ ...editPiece, videos })} />
+          ) : null}
           {error ? <p className="notice">{error}</p> : null}
           <div className="desk-actions">
             <button className="btn primary" type="submit" disabled={saving}>
@@ -634,16 +655,10 @@ export function CollectionDesk({ id }: { id: string }) {
         <form className="panel" onSubmit={submit}>
           <div className="panel-head">
             <h2>Upload from this computer</h2>
-            <p>Drop photos from the desktop, or click and pick them. One piece can have several. Sales swipe through all of them.</p>
+            <p>Drop photos and videos from the desktop, or click and pick them. One piece can have several. Sales swipe through all of them in original quality.</p>
           </div>
-          <PhotoDrop count={photos.length} onFiles={(files) => void onPhotos(files)} />
-          {photos.length > 0 ? (
-            <div className="photo-row">
-              {photos.map((src, index) => (
-                <img key={`${src.slice(0, 24)}-${index}`} src={src} alt="" />
-              ))}
-            </div>
-          ) : null}
+          <PhotoDrop videos count={photos.length + videos.length} onFiles={(files) => void onPhotos(files)} />
+          <PickedMedia photos={photos} videos={videos} onPhotos={setPhotos} onVideos={setVideos} />
           {housePhotos.length > 0 ? (
             <div className="reuse-block">
               <p className="reuse-label">Or pick a photo already in the house — the same photo can sit on many pieces.</p>
@@ -678,20 +693,23 @@ export function CollectionDesk({ id }: { id: string }) {
             <label className="field">
               <span>Wholesale price</span>
               <input value={price} onChange={(event) => setPrice(event.target.value)} inputMode="numeric" placeholder="18500" />
+              {Number(price) > 0 ? <small>Goes into {autoCatalog(rangeOf({ price: Number(price) }))?.name} automatically.</small> : null}
             </label>
             <label className="field">
               <span>MRP</span>
               <input value={mrp} onChange={(event) => setMrp(event.target.value)} inputMode="numeric" placeholder="24000" />
             </label>
+            <DiscountRow price={price} mrp={mrp} onPrice={setPrice} />
             <label className="field">
               <span>In the house</span>
               <input value={stock} onChange={(event) => setStock(event.target.value)} inputMode="numeric" />
             </label>
           </div>
-          <PresetRow value={preset} choices={choices} onChange={setPreset} />
+          <p className="preset-label">Cloth look · Zari and uploaded photos</p>
+          <PresetRow value={preset} choices={choices} onChange={setPreset} onLookAdded={addLook} />
           {error ? <p className="notice">{error}</p> : null}
           <button className="btn primary" type="submit" disabled={saving}>
-            {saving ? "Saving the photo" : `Upload to ${collection.name}`}
+            {saving ? "Uploading in full quality" : `Upload to ${collection.name}`}
           </button>
         </form>
       ) : null}
@@ -786,7 +804,13 @@ export function CollectionDesk({ id }: { id: string }) {
           <article key={product.id} className="catalog-piece">
             <div className="shot">
               {(product.photos?.[0] ?? product.photo) ? (
-                <img src={product.photos?.[0] ?? product.photo} alt="" />
+                <PhotoPeek
+                  src={product.photos?.[0] ?? product.photo ?? ""}
+                  alt={product.name}
+                  fill
+                  slides={allSlides}
+                  index={slideAt(allSlides, product.id)}
+                />
               ) : (
                 <Fabric
                   pattern={product.pattern}
@@ -796,17 +820,16 @@ export function CollectionDesk({ id }: { id: string }) {
                   className="shot-fill"
                 />
               )}
-              {(product.photos?.length ?? 0) > 1 ? <span className="photo-count">{product.photos?.length}</span> : null}
             </div>
-            {(product.photos?.length ?? 0) > 1 ? (
+            {mediaSlides([product]).length > 1 ? (
               <div className="photo-row">
-                {product.photos?.map((src) => (
-                  <img key={src} src={src} alt="" />
+                {mediaSlides([product]).map((slide, index, own) => (
+                  <PhotoPeek key={slide.key} src={slide.src} video={slide.video} alt={product.name} width={72} height={96} slides={own} index={index} />
                 ))}
               </div>
             ) : null}
             <div className="piece-copy">
-              {collection?.kind === "saree" ? <p className="piece-brand">Bawani</p> : null}
+              {collection?.kind === "saree" ? <p className="piece-brand">Bawani{highlightOf(product) ? <span className="piece-tag">{highlightOf(product)}</span> : null}</p> : null}
               <h3>{product.name}</h3>
               <p>
                 {product.fabric} · {product.sku}
@@ -815,16 +838,17 @@ export function CollectionDesk({ id }: { id: string }) {
                 <strong>{inr(product.price)}</strong>
                 {product.mrp > product.price ? <s>{inr(product.mrp)}</s> : null}
               </div>
-              <small>{product.stock} in the house</small>
+              <small className="piece-stock"><b>{product.stock}</b> in the house{product.sold ? ` · ${product.sold} sold` : ""}</small>
               {canUpload ? (
                 <label className="text-btn photo-replace">
-                  Add photos from this computer
+                  {saving ? "Uploading…" : "Add photos or videos"}
                   <input
                     type="file"
-                    accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp"
+                    accept={MEDIA_ACCEPT}
+                    disabled={saving}
                     multiple
                     onChange={(event) => {
-                      void addMore(product.id, event.target.files ?? undefined);
+                      void addMore(product.id, [...(event.target.files ?? [])]);
                       event.currentTarget.value = "";
                     }}
                   />
@@ -840,6 +864,21 @@ export function CollectionDesk({ id }: { id: string }) {
                   Edit
                 </button>
               ) : null}
+              {canHold ? (
+                <button
+                  type="button"
+                  className="hold-btn"
+                  onClick={() =>
+                    void fetch("/api/hold", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json", ...houseKeyHeaders() },
+                      body: JSON.stringify({ id: product.id, held: true, by: session?.id }),
+                    })
+                  }
+                >
+                  ✕ Hold
+                </button>
+              ) : null}
               {canUpload ? (
                 <button type="button" className="text-btn danger" onClick={() => void removePiece(product)} disabled={saving}>
                   Delete
@@ -849,6 +888,21 @@ export function CollectionDesk({ id }: { id: string }) {
           </article>
         ))}
       </div>
+      {canUpload ? (
+        <button
+          type="button"
+          className="add-piece-fab"
+          onClick={() => {
+            setOpen(true);
+            setEditCollection(false);
+            setEditPiece(null);
+            setSplitOpen(false);
+          }}
+          aria-label={`Add another piece to ${collection?.name ?? "this category"}`}
+        >
+          +
+        </button>
+      ) : null}
     </div>
   );
 }

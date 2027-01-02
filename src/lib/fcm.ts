@@ -1,8 +1,10 @@
 import { createSign } from "crypto";
 import fs from "fs";
 import path from "path";
-import { deskPushTokens, dropPushToken } from "./push-disk";
+import { approvePushTokens, deskPushTokens, dropPushToken, phonePushTokens } from "./push-disk";
 import type { FieldOrder } from "./field-order";
+import { findLoginById } from "./login-disk";
+import { stockNote, type StockLine } from "./order-stock";
 
 type ServiceAccount = {
   project_id: string;
@@ -59,15 +61,10 @@ async function accessToken(account: ServiceAccount) {
   return body.access_token;
 }
 
-export async function notifyDeskOrder(order: FieldOrder) {
+async function sendPush(tokens: string[], title: string, body: string, orderId: string) {
   const account = serviceAccount();
-  if (!account) return;
-  const tokens = await deskPushTokens();
-  if (tokens.length === 0) return;
+  if (!account || tokens.length === 0) return;
   const bearer = await accessToken(account);
-  const place = order.place || order.shop;
-  const title = `New order · ${order.buyer}`;
-  const body = `${order.salesName}${place ? ` · ${place}` : ""} · ₹${order.total.toLocaleString("en-IN")}`;
   await Promise.all(
     tokens.map(async (token) => {
       const response = await fetch(`https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`, {
@@ -85,7 +82,7 @@ export async function notifyDeskOrder(order: FieldOrder) {
               body,
               message: body,
               channelId: "orders",
-              orderId: order.id,
+              orderId,
             },
             android: {
               priority: "HIGH",
@@ -106,4 +103,21 @@ export async function notifyDeskOrder(order: FieldOrder) {
       }
     }),
   );
+}
+
+export async function notifyDeskOrder(order: FieldOrder, lines?: StockLine[]) {
+  const place = order.place || order.shop;
+  const stock = lines ? stockNote(lines) : "";
+  const title = `Order to approve · ${order.buyer}`;
+  const body = `${order.salesName}${place ? ` · ${place}` : ""} · ₹${order.total.toLocaleString("en-IN")}${stock ? ` · ${stock}` : ""}`;
+  await sendPush(await approvePushTokens(), title, body, order.id);
+}
+
+export async function notifyOrderDecision(order: FieldOrder, decision: "placed" | "rejected", lines?: StockLine[]) {
+  const stock = lines ? stockNote(lines) : "";
+  const title = decision === "placed" ? `Order approved · ${order.code}` : `Order not sent · ${order.code}`;
+  const body = `${order.buyer}${stock ? ` · ${stock}` : ""}`;
+  const writer = await findLoginById(order.salesId);
+  if (writer?.person.phone) await sendPush(await phonePushTokens(writer.person.phone), title, body, order.id);
+  if (decision === "placed") await sendPush(await deskPushTokens(), `Ready to pack · ${order.code}`, body, order.id);
 }

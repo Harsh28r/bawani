@@ -2,6 +2,19 @@ import fs from "fs";
 import path from "path";
 import { phoneShow, phoneTen, pinFour, seedLogins, type LoginRecord, type LoginRole } from "./login-seed";
 import { houseDb } from "./mongo";
+import { can } from "./format";
+import type { Permission } from "./types";
+
+const PERM_V = 3;
+
+/** Older saved lists pick up dispatch, and admins pick up order approval. */
+function upgradePerms(role: LoginRole, perms: string[] | undefined, v: number | undefined) {
+  if (!Array.isArray(perms) || v === PERM_V) return perms;
+  let next = perms;
+  if (role === "admin" && next.includes("orders") && !next.includes("dispatch")) next = [...next, "dispatch"];
+  if (role === "admin" && !next.includes("approve")) next = [...next, "approve"];
+  return next;
+}
 
 type LoginDoc = LoginRecord & { _id: string };
 export type RolePerms = Partial<Record<LoginRole, string[]>>;
@@ -13,7 +26,7 @@ async function logins() {
 }
 
 async function settings() {
-  return (await houseDb()).collection<{ _id: string; perms?: RolePerms }>("settings");
+  return (await houseDb()).collection<{ _id: string; perms?: RolePerms; permV?: number }>("settings");
 }
 
 async function removedIds(): Promise<Set<string>> {
@@ -29,7 +42,11 @@ async function removedIds(): Promise<Set<string>> {
 export async function getRolePerms(): Promise<RolePerms> {
   try {
     const doc = await (await settings()).findOne({ _id: "rolePerms" });
-    return doc?.perms ?? {};
+    const perms: RolePerms = {};
+    for (const [role, list] of Object.entries(doc?.perms ?? {})) {
+      perms[role as LoginRole] = upgradePerms(role as LoginRole, list, doc?.permV);
+    }
+    return perms;
   } catch {
     return {};
   }
@@ -43,7 +60,7 @@ export async function saveRolePerms(perms: RolePerms) {
     const list = perms[role];
     if (Array.isArray(list)) clean[role] = [...new Set(list.filter((item) => typeof item === "string"))];
   }
-  await collection.updateOne({ _id: "rolePerms" }, { $set: { perms: clean } }, { upsert: true });
+  await collection.updateOne({ _id: "rolePerms" }, { $set: { perms: clean, permV: PERM_V } }, { upsert: true });
   return clean;
 }
 
@@ -71,8 +88,15 @@ function publicPerson(person: LoginRecord) {
     role: person.role,
     area: person.area,
     phone: person.phone,
-    perms: person.perms,
+    perms: upgradePerms(person.role, person.perms, person.permV),
   };
+}
+
+export async function loginMay(id: string, perm: Permission) {
+  const found = await findLoginById(id);
+  if (!found) return null;
+  const perms = (found.person.perms ?? found.rolePerms[found.person.role]) as Permission[] | undefined;
+  return can({ role: found.person.role, perms }, perm) ? found.person : null;
 }
 
 export async function listLogins() {
@@ -85,7 +109,7 @@ export async function listLogins() {
       return true;
     })
     .map((person) => publicPerson(person));
-  return { people, rolePerms };
+  return { people, rolePerms, permV: PERM_V };
 }
 
 export async function findLogin(phone: string, pin: string) {
@@ -99,7 +123,7 @@ export async function findLogin(phone: string, pin: string) {
       (phoneTen(item.phone ?? "") === digits || item.id === digits),
   );
   if (!person || person.pin !== code) return null;
-  return { person: publicPerson(person), rolePerms };
+  return { person: publicPerson(person), rolePerms, permV: PERM_V };
 }
 
 export async function findLoginById(id: string) {
@@ -110,7 +134,7 @@ export async function findLoginById(id: string) {
     (item) => !removed.has(item.id) && item.id.toLowerCase() === key,
   );
   if (!person) return null;
-  return { person: publicPerson(person), rolePerms };
+  return { person: publicPerson(person), rolePerms, permV: PERM_V };
 }
 
 export async function deleteLogin(idOrPhone: string) {
@@ -161,7 +185,8 @@ export async function saveLogin(input: {
       phone: phoneShow(digits),
       area: input.area?.trim() || existing.area,
       pin: pin || existing.pin,
-      perms: input.perms === null ? undefined : input.perms ?? existing.perms,
+      perms: input.perms === null ? undefined : input.perms ?? upgradePerms(existing.role, existing.perms, existing.permV),
+      permV: PERM_V,
     };
     if (input.perms === null) {
       const { perms: _dropped, ...rest } = next;
@@ -195,6 +220,7 @@ export async function saveLogin(input: {
     area: input.area?.trim() || "Surat",
     pin: nextPin,
     perms: input.perms ?? undefined,
+    permV: PERM_V,
   };
   await collection.insertOne({ ...person, _id: id });
   return person;

@@ -386,7 +386,16 @@ export function FloorView() {
                     const product = products.find((item) => item.id === line.productId);
                     const photo = line.photo || product?.photo;
                     return photo ? (
-                      <PhotoPeek key={`${order.id}-${line.productId}`} src={photo} alt={line.name} width={56} height={72} />
+                      <PhotoPeek
+                        key={`${order.id}-${line.productId}`}
+                        src={photo}
+                        alt={line.name}
+                        width={56}
+                        height={72}
+                        slides={order.lines
+                          .map((item) => ({ src: item.photo || products.find((entry) => entry.id === item.productId)?.photo || "", alt: item.name }))
+                          .filter((item) => item.src)}
+                      />
                     ) : null;
                   })}
                 </div>

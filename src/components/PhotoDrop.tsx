@@ -1,12 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { MEDIA_ACCEPT } from "@/lib/media-upload";
 
 export function PhotoDrop({
   count,
   onFiles,
+  videos,
 }: {
   count: number;
+  videos?: boolean;
   onFiles: (files: FileList) => void;
 }) {
   const [over, setOver] = useState(false);
@@ -31,14 +34,18 @@ export function PhotoDrop({
     >
       <span>
         {over
-          ? "Drop the photos"
-          : count === 0
-            ? "Drop photos from your computer, or click to choose"
-            : "Drop another photo, or click to add more"}
+          ? "Drop here"
+          : videos
+            ? count === 0
+              ? "Drop photos or videos here, or click to choose. Full quality is kept."
+              : "Drop another photo or video, or click to add more"
+            : count === 0
+              ? "Drop photos from your computer, or click to choose"
+              : "Drop another photo, or click to add more"}
       </span>
       <input
         type="file"
-        accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp"
+        accept={videos ? MEDIA_ACCEPT : "image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp"}
         multiple
         onChange={(event) => {
           if (event.target.files?.length) onFiles(event.target.files);

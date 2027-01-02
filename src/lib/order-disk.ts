@@ -52,8 +52,11 @@ export async function saveFieldOrder(input: Omit<FieldOrder, "code" | "at"> & { 
   return order;
 }
 
-export async function updateFieldOrderStatus(id: string, status: string): Promise<boolean> {
+export async function updateFieldOrderStatus(id: string, status: string, by?: string): Promise<boolean> {
   const collection = await ready();
-  const result = await collection.updateOne({ _id: id }, { $set: { status } });
+  const result = await collection.updateOne(
+    { _id: id },
+    by ? { $set: { status }, $push: { activity: { status, by, at: new Date().toISOString() } } } : { $set: { status } },
+  );
   return result.matchedCount > 0;
 }

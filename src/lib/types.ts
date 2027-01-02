@@ -7,9 +7,11 @@ export type Permission =
   | "download"
   | "charts"
   | "orders"
+  | "dispatch"
   | "places"
   | "sections"
   | "upload"
+  | "approve"
   | "team";
 export type Kind = "saree" | "dress";
 export type Pattern =
@@ -21,7 +23,7 @@ export type Pattern =
   | "booti"
   | "drape"
   | "stripe";
-export type OrderStatus = "placed" | "packed" | "out" | "delivered";
+export type OrderStatus = "review" | "placed" | "packed" | "out" | "delivered" | "rejected";
 export type MoveMode = "visit" | "moving" | "idle";
 
 export interface RouteStop {
@@ -73,6 +75,9 @@ export interface Product {
   accent: string;
   photo?: string;
   photos?: string[];
+  videos?: string[];
+  sold?: number;
+  rank?: number;
 }
 
 export interface Customer {
@@ -91,6 +96,8 @@ export interface OrderLine {
   qty: number;
   price: number;
   photo?: string;
+  have?: number;
+  short?: number;
 }
 
 export interface Order {
@@ -103,6 +110,7 @@ export interface Order {
   lng: number;
   lines: OrderLine[];
   status: OrderStatus;
+  activity?: { status: string; by: string; at: string }[];
   note: string;
   at: string;
 }
@@ -137,4 +145,5 @@ export interface ClothChoice {
   ground: string;
   ink: string;
   accent: string;
+  photo?: string;
 }

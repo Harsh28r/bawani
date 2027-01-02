@@ -1,4 +1,6 @@
-export type FieldLine = { id: string; name: string; qty: number; price: number; photo?: string };
+export type FieldLine = { id: string; name: string; qty: number; price: number; photo?: string; have?: number; short?: number };
+
+export type FieldStep = { status: string; by: string; at: string };
 
 export type FieldOrder = {
   id: string;
@@ -17,4 +19,5 @@ export type FieldOrder = {
   lat: number;
   lng: number;
   status?: string;
+  activity?: FieldStep[];
 };
